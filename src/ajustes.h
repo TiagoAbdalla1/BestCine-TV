@@ -57,6 +57,8 @@ int  ajustes_ltv_fav_todos(void);
 // Modo de visualizacao da TV ao vivo: 0 = Grade (cards), 1 = Lista (lista).
 int  ajustes_ltv_alt(void);
 void ajustes_ltv_alt_definir(int lista);
+int  ajustes_ltv_fav_ordem(void);
+int  ajustes_ltv_fav_ordem_dir(void);
 // O destino que o item Inicio abre (MENU_INICIO = a Home de filmes e series).
 int  ajustes_inicio_destino(void);
 // Codigo de menuOrdemLocal para uma ordem em ids do enum (-1 = nao e permutacao).

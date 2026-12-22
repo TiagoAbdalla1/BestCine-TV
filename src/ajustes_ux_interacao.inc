@@ -50,6 +50,7 @@ static int uxRequisito(int op) {
     case AJ_FONTE_GRUPO_SESSOES: return AJ_FONTE_GRUPO;
     case AJ_LINK_PRAZO: return AJ_LINK_REUSAR;
     case AJ_VIDRO_CONTORNO: case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE: return AJ_VIDRO;
+    case AJ_MENU_TOPO_FIXO: return AJ_MENU_TOPO;   // #461: "Menu do topo fixo" e filha de "Posicao do menu"
     case AJ_RAIL: case AJ_RAIL_BLUR: return AJ_RAIL_MODERNA;
     case AJ_HERO_CHEIO: return AJ_HOME_LAYOUT;
     case AJ_HERO_CATALOGOS: return AJ_HERO;
@@ -91,6 +92,9 @@ static int uxRequisito(int op) {
       return AJ_BC_STR_ATIVO;
     case AJ_BC_TEMPO_RAPIDOS: case AJ_BC_TEMPO_MINI: case AJ_BC_TEMPO_EPICOS:
       return AJ_BC_TEMPO_ATIVO;
+    // O sentido da ordem de adicao e filha de "Ordem dos favoritos": ganha o
+    // canto "└" ligando a mae, como AJ_ARTE_TOM sob AJ_TEMA.
+    case AJ_LTV_FAV_ORDEM_DIR: return AJ_LTV_FAV_ORDEM;
     default: return -1;
   }
 }

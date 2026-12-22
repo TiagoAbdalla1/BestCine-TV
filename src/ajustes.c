@@ -769,11 +769,19 @@ typedef enum {
   // alto (ajustes_menu_topo_altura_fixa), como a rail lateral fixa reserva a
   // largura. LOCAL, append-only.
   AJ_MENU_TOPO_FIXO,
+  // ORDEM DOS FAVORITOS (TV ao vivo): 0 = Catalogo (ordem do provedor, atual),
+  // 1 = Ordem de adicao (sequencia em que foram favoritados). LOCAL, append-only.
+  AJ_LTV_FAV_ORDEM,
+  // SENTIDO da ordem de adicao (so aparece quando AJ_LTV_FAV_ORDEM == 1):
+  // 0 = mais antigos no topo, 1 = mais recentes no topo. LOCAL, append-only.
+  AJ_LTV_FAV_ORDEM_DIR,
   AJ_N
 } OpcaoId;
 static const char *V_BC_DNS[] = { "Cloudflare (1.1.1.1)", "Google (8.8.8.8)", "DNS do sistema" };
 static const char *V_INICIO_CONTEUDO[] = { "Filmes e séries", "Guia TV", "Explorar", "Biblioteca", "Agenda" };
 static const char *V_TVAOVIVO_ALT[] = { "Grade (atual)", "Lista de canais" };
+static const char *V_TVAOVIVO_FAV_ORDEM[] = { "Catálogo (atual)", "Ordem de adição" };
+static const char *V_TVAOVIVO_FAV_DIR[] = { "Mais antigos no topo", "Mais recentes no topo" };
 static const char *V_MENU_TOPO_FIXO[] = { "Recolhido", "Sempre visível" };
 static const char *V_BC_STR_TIPO[] = { "Filmes e Séries", "Só Filmes", "Só Séries" };
 static const char *V_PERFIL_IDADE[] = { "Desligado (18+)", "Livre (L)", "Até 10 anos", "Até 12 anos", "Até 14 anos", "Até 16 anos" };
@@ -1942,6 +1950,8 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Conteúdo do Início", V_INICIO_CONTEUDO, 5),                 // local: inicioConteudoLocal
   ESC("Visualização da TV ao vivo", V_TVAOVIVO_ALT, 2),   // local: tvAoVivoAltLocal
   ESC("Menu do topo fixo", V_MENU_TOPO_FIXO, 2),   // por perfil: menuTopoFixoLocal (#461)
+  ESC("Ordem dos favoritos", V_TVAOVIVO_FAV_ORDEM, 2),   // local: tvAoVivoFavOrdemLocal
+  ESC("Sentido da ordem de adição", V_TVAOVIVO_FAV_DIR, 2),   // local: tvAoVivoFavOrdemDirLocal (so quando ordem=adicao)
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2302,6 +2312,8 @@ static const char *CHAVE[] = {
   "inicioConteudoLocal",
   "tvAoVivoAltLocal",
   "menuTopoFixoLocal",
+  "tvAoVivoFavOrdemLocal",
+  "tvAoVivoFavOrdemDirLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3270,6 +3282,8 @@ static int ajOpcaoDisponivel(int op) {
   if (op == AJ_AMPLIAR_UI)
     return painel4k() && !telefoneui_ativo();
   if (op == AJ_ARTE_TOM) return valor[AJ_TEMA] == AJ_TEMA_DINAMICA;
+  // Branch da ordem dos favoritos: o sentido so aparece com "Ordem de adicao".
+  if (op == AJ_LTV_FAV_ORDEM_DIR) return valor[AJ_LTV_FAV_ORDEM] == 1;
   // Only the selected account's fields are editable. Adding another account
   // never overwrites the credentials of the first one.
   int tipo=0; IptvConta c;
@@ -4155,6 +4169,8 @@ void ajustes_ltv_alt_definir(int lista) {
   int n = lista ? 1 : 0;
   if (valor[AJ_LTV_ALT] != n) { valor[AJ_LTV_ALT] = n; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); }
 }
+int  ajustes_ltv_fav_ordem(void) { return valor[AJ_LTV_FAV_ORDEM]; }
+int  ajustes_ltv_fav_ordem_dir(void) { return valor[AJ_LTV_FAV_ORDEM_DIR]; }
 int  ajustes_gpu_efeitos(void) { return valor[AJ_GPU_EFEITOS]; }
 int  ajustes_itens_fileira(void) {
   static const int N[] = { 12, 18, 24 };
@@ -4291,7 +4307,10 @@ float ajustes_menu_topo_altura_fixa(void) {
 }
 float ajustes_conteudo_y(void) {
   float faixa = ajustes_menu_topo_altura_fixa();
-  return faixa > 0.0f ? faixa + NV_CONTENT_PAD : 0.0f;
+  // #461: a barra ja fica reservada pela faixa (nao sobrepoe), entao o vao
+  // abaixo dela nao precisa do NV_CONTENT_PAD(104) inteiro — 64 (o mesmo vao da
+  // pilula lateral) aproxima o conteudo da barra sem encostar.
+  return faixa > 0.0f ? faixa + 64.0f : 0.0f;
 }
 // A RAIL FIXA segue a pilula de icones que o menu desenha (menu.c, layouts
 // Moderna e Padrao do Glass UI): o conteudo comeca NV_MENU_RAIL_VAO depois da
@@ -7459,7 +7478,13 @@ void ajustes_encerrar(void) {
   if (fileirasBusca) { fileirasBusca = 0; desc_repetir(); }
   pediuRelogio = 0; faRetornarFolha = 0; pfSaida(); uxCancelar(); uxRetornarOp = -1; guiaFechar(); ajlog_vazar_tudo();
 }
-int ajustes_quer_sair(void) { return sair; }
+// sair e um pedido de UM evento ("quero sair/abrir a barra"), nao um estado.
+// Consumir na leitura (como pediuRelogio) e o que impede ele de ficar preso: ao
+// voltar da barra para os Ajustes SEM trocar de tela, o sair=1 de quando a barra
+// abriu continuava valendo, e dai qualquer Cima/Esquerda/Voltar reabria a barra
+// (o grid so movia o cartao; a barra vinha do fechar lendo este sair velho).
+// Trocar de tela limpava porque ajustes_iniciar zera o sair; agora a leitura tambem.
+int ajustes_quer_sair(void) { int v = sair; sair = 0; return v; }
 int ajustes_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 
 // Valor das linhas so de leitura. O espaco em disco NAO e um numero inventado:

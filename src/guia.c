@@ -340,6 +340,9 @@ static void bcGradeEntrar(void);
 static void bcGradeAtualizar(float dt, Uint32 agora);
 static int bcGradeEvento(const SDL_Event *e);
 static void bcGradeDesenhar(float a, Uint32 agora);
+// Modo Lista: devolve 1 e preenche o retangulo da previa (painel direito)
+// quando o modo lista esta ativo; assim o player poe o "mini no guia" ali.
+static int bcAltListaPreviewRect(float *x, float *y, float *w, float *h);
 // Staging (so o fio de carga escreve).
 static GCanal *sCanais;  static int sNCanais, sCapCanais;
 static GCat   *sCats;    static int sNCats, sCapCats;
@@ -1862,6 +1865,22 @@ static void vistaMontar(void) {
   nFavOrd=0;
   for(i=0;i<nCanais && nFavOrd<G_MAX_FAV;i++)
     if(canais[i].fav && fonteVisivel(canais[i].fonte) && !categoriaOculta(canais[i].cat))favOrd[nFavOrd++]=i;
+  // Ordem dos favoritos (Ajustes › TV ao vivo): "Ordem de adicao" reordena pela
+  // sequencia de insercao em fav[] (favIndiceCanal; fav[0] = mais antigo) em vez
+  // do catalogo. A branch "Sentido" escolhe antigos (crescente) ou recentes
+  // (decrescente) no topo. Insertion sort estavel; nFavOrd e pequeno.
+  if (ajustes_ltv_fav_ordem() == 1) {
+    int rec = ajustes_ltv_fav_ordem_dir() == 1;   // 1 = mais recentes no topo
+    for (int a = 1; a < nFavOrd; a++) {
+      int v = favOrd[a], kv = favIndiceCanal(&canais[v]), b = a - 1;
+      while (b >= 0) {
+        int kb = favIndiceCanal(&canais[favOrd[b]]);
+        if (rec ? (kb >= kv) : (kb <= kv)) break;
+        favOrd[b + 1] = favOrd[b]; b--;
+      }
+      favOrd[b + 1] = v;
+    }
+  }
   recReconstruir();
   nVis = 0; nZapL = 0;
   if (!vetorCabe(&vis, &capVis, nCats) || !vetorCabe(&zapL, &capZapL, nCanais)) return;
@@ -3850,6 +3869,7 @@ int guia_usa_preview(void) {
   return gRetrato() && previewLigado;
 }
 void guia_preview_rect(float *x, float *y, float *w, float *h) {
+  if (bcAltListaPreviewRect(x, y, w, h)) return;   // modo Lista: previa no painel direito
   gTopoMedir();
   *x = G_PREVIEW_X; *y = G_PREVIEW_Y; *w = G_PREVIEW_W; *h = G_PREVIEW_H;
 }
@@ -4733,7 +4753,14 @@ static void sair(void) {
   if (painel) { if (paModo == 1 && fNivel) filtrosVoltar(); else painelFechar(); return; }
   if (catAberto) { catFechar(); return; }
   if (overlay) overlay = 0;
-  else { aberta = 0; querSair = 1; previewParar(); }
+  // #461 Voltar em escada: NAO fechar o guia aqui (era `aberta = 0`). Antes o
+  // Voltar saia do guia direto; agora ele abre a barra de navegacao POR CIMA do
+  // guia (Rule A, app.c). Zerar `aberta` fazia a `entrada` cair a 0 e o guia
+  // sumir (tela vazia/"cinza") sob a barra. So sinaliza querSair; quem troca de
+  // tela (ir ao Inicio) e que fecha o guia. A PREVIA NAO PARA: o Voltar so foca a
+  // barra e a previa do modo Lista segue no ar sob ela; quem fecha o mini no guia
+  // e o trocarTela, ao SAIR do guia de verdade.
+  else querSair = 1;
   catAberto = 0; dirSeg = 0; okDesde = 0; focoTopo = 0;
 }
 

@@ -412,3 +412,5 @@
   0, /* conteudo do Inicio: Filmes e series (a Home) */
   0, /* modo da TV ao vivo: 0 = Grade (cards, atual) */
   0, /* menu do topo fixo (#461): 0 = Recolhido (abre ao subir), local */
+  0, /* ordem dos favoritos (TV ao vivo): 0 = Catalogo (ordem do provedor, atual), local */
+  0, /* sentido da ordem de adicao dos favoritos: 0 = mais antigos no topo, local */

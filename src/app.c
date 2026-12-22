@@ -916,14 +916,15 @@ static Uint32 inicioSairEm;   // guarda de duplo-Voltar quando o Inicio custom e
 // um canal minimizado. Manter a regra aqui evita que cada tela invente sua
 // propria nocao de PiP/Guia.
 static int sidebar_permitida(void) {
-  // #461: no Guia de TV a barra entra em QUALQUER modo de TOPO (fixo reserva a
-  // faixa de cima; recolhido abre como overlay no CIMA e depois oculta — o dono
-  // confirmou que no guia tudo bem cobrir, pois some). Sem isso o guia virava
-  // armadilha no recolhido (sem como ir a outra aba). So no modo LATERAL ela
-  // fica fora do guia (la o ESQUERDA troca categoria). Vem ANTES do mini-player:
-  // a previa roda como mini, e sem esta ordem carregar uma previa fazia a barra
-  // sumir. guia_bestcine.inc desce o conteudo so no fixo.
-  if (tela == TELA_GUIA) return ajustes_menu_topo();
+  // #461: no Guia de TV a barra entra em TODO modo. TOPO (fixo reserva a faixa
+  // de cima; recolhido cobre e some) e LATERAL — mas no lateral SEMPRE como
+  // overlay (menu_rail_recolher ligado por tela em app_atualizar): o guia ja tem
+  // a sua coluna de categorias, e a pilula fixa ao lado dela ficava apertada. No
+  // lateral o ESQUERDA troca categoria, entao a barra e alcancada pelo ESQUERDA
+  // na borda — a sidebar na grade, o 1o botao do topo no Lista. Vem ANTES do
+  // mini-player: a previa roda como mini, e sem esta ordem carregar uma previa
+  // fazia a barra sumir.
+  if (tela == TELA_GUIA) return 1;
   if (player_mini_ativo()) return 0;
   return 1;
 }
@@ -1079,6 +1080,10 @@ static void trocarTela(Tela nova) {
   // barra), o Perfil fecha aqui: senao perfil_atualizar/socialvis_atualizar
   // seguiam rodando todo quadro. Voltar ao Perfil passa por perfil_abrir.
   if (tela == TELA_PERFIL) perfil_fechar();
+  // #461: a previa do guia (mini no guia) segue tocando sob a barra quando o
+  // Voltar so a abre; ao SAIR do guia de verdade (ir pro Inicio ou outro destino)
+  // o mini se fecha aqui — antes quem o parava era o previewParar() do Voltar.
+  if (tela == TELA_GUIA && player_mini_no_guia_ativo()) player_fechar_mini();
   // #318: a tela piscava e congelava logo depois de uma troca de tela
   // (Android). A linha fica para o proximo relato, com teto: as 120 primeiras
   // trocas e depois no maximo uma a cada 10 s.
@@ -4884,12 +4889,15 @@ void app_evento(const SDL_Event *e) {
   // O PiP continua podendo acompanhar a navegacao, mas a barra nao pode
   // capturar o D-pad por cima dele. Se um canal foi minimizado enquanto a
   // barra estava em animacao, fecha a camada antes de devolver as teclas.
-  // #461: EXCECAO — a previa do guia (mini no guia) com o menu NO TOPO FIXO:
-  // ali a barra reserva a faixa de cima e NAO cobre a previa, entao pode receber
-  // o D-pad. Sem isso, subir pra barra com a previa no ar fechava-a na hora
-  // (foco "descia sozinho" de volta pros botoes).
+  // #461: EXCECAO — a previa do guia (mini no guia). Antes so valia com o menu
+  // NO TOPO FIXO; agora subir pra barra com a previa no ar nao a fecha em
+  // modo nenhum, porque:
+  // #461: no guia a barra NAO cobre a previa em modo nenhum (topo reserva a
+  // faixa de cima; lateral fica na pilula/escorrega o conteudo), entao sobrevive
+  // com o mini no ar — em QUALQUER modo, nao so no topo. Fora do guia, ou sem o
+  // mini no guia, o mini ainda fecha a barra.
   if (player_mini_ativo() && menu_aberto() &&
-      !(player_mini_no_guia_ativo() && tela == TELA_GUIA && ajustes_menu_topo())) {
+      !(player_mini_no_guia_ativo() && tela == TELA_GUIA)) {
     menu_fechar();
     return;
   }
@@ -5927,11 +5935,14 @@ void app_atualizar(float dt, Uint32 agora) {
               || (tela == TELA_DIAGNOSTICO && diagnostico_quer_sair())
               || (tela == TELA_WATCHPARTY && wpui_tela_quer_sair());
     if (fechar) {
-      // ESQUERDA na borda abre a barra SOBRE a tela atual. Voltar continua
-      // sendo a saída normal para a Home; assim o foco da tela não é perdido
-      // só para alcançar a navegação principal. #461: com o menu NO TOPO, a
-      // ESQUERDA nao abre a barra (ela mora em cima) — so a CIMA a alcanca.
-      if (((saiuPorEsquerda && !ajustes_menu_topo()) || saiuPorCima) && sidebar_permitida()) {
+      // ESQUERDA na borda abre a barra SOBRE a tela atual. #461: com o menu NO
+      // TOPO a ESQUERDA nao abre a barra (ela mora em cima) — so a CIMA a alcanca.
+      // Voltar em escada (#461): no root da tela, Voltar TAMBEM abre a barra (em
+      // vez de ir direto ao Inicio); dali um novo Voltar desce ao Inicio e outro
+      // sai (menu.c). Excecao: o Perfil social veio de um duelo — Voltar devolve
+      // ao duelo (ramo abaixo), nao abre a barra.
+      if (((saiuPorEsquerda && !ajustes_menu_topo()) || saiuPorCima ||
+           (saiuPorVoltar && !(tela == TELA_SOCIAL && socialDoPerfil))) && sidebar_permitida()) {
         menu_abrir();
       } else if (tela == TELA_SOCIAL && socialDoPerfil) {
         trocarTela(TELA_PERFIL);
@@ -5948,6 +5959,11 @@ void app_atualizar(float dt, Uint32 agora) {
         // e relido com as flags ja zeradas e NAO pode navegar pro Inicio sozinho.
         // So navega/sai com tecla fresca de navegacao (Voltar/Cima/Esquerda).
         if (!saiuPorVoltar && !saiuPorCima && !saiuPorEsquerda) { /* nivel preso sem tecla: nada */ }
+        // #461: no menu NO TOPO a barra mora em cima (so CIMA a alcanca). A
+        // ESQUERDA na borda do conteudo NAO navega pro Inicio — e um no-op (a
+        // barra existe e se abre por CIMA). No lateral a ESQUERDA ja abriu a barra
+        // acima [A] e nunca cai aqui; so o topo cai, e ai ela nao pode sair da tela.
+        else if (saiuPorEsquerda && ajustes_menu_topo() && sidebar_permitida()) { /* no-op: ESQUERDA no topo */ }
         else if (tela != telaDoDestino(MENU_INICIO)) { abrirDestino(MENU_INICIO); menu_definir_destino(MENU_INICIO); }
         // No proprio Inicio custom, SO o VOLTAR de verdade arma/sai. Um flag de
         // "quer sair" preso (ex.: UP com o menu no topo, que ja abriu a barra e
@@ -6002,6 +6018,7 @@ void app_atualizar(float dt, Uint32 agora) {
     if (ajustes_inicio_destino() != MENU_INICIO) { abrirDestino(MENU_INICIO); menu_definir_destino(MENU_INICIO); }
   }
   if (menu_mudou_destino()) abrirDestino(menu_destino());
+  if (menu_pediu_sair()) sair = 1;   // #461 Voltar em escada: barra no Inicio + Voltar sai
   // Pedidos de abrir um titulo, vindos de qualquer tela.
   if (!detail_aberto() && !player_aberto()) {
     int idx = -1;
@@ -7189,6 +7206,10 @@ void app_atualizar(float dt, Uint32 agora) {
   // esta aberta (detail_sob_menu). O pedido de barra da pagina e lido em
   // app_evento, no mesmo evento da ESQUERDA, e abre por cima dela.
   detail_sob_menu(detail_aberto() && menu_aberto());
+  // #461 barra lateral no guia: na TV ao Vivo a rail entra SO como overlay (sem
+  // a pilula fixa ao lado da sidebar propria do guia). O guia ja tem a sua
+  // coluna de categorias; duas barras fixas lado a lado ficavam apertadas.
+  menu_rail_recolher(tela == TELA_GUIA);
   detail_atualizar(dt, agora);
   menu_atualizar(dt, agora);
   // PÓS-REPRODUÇÃO. O proximo episodio reabre a busca de fonte com o id novo;

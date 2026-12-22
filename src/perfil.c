@@ -495,7 +495,11 @@ void perfil_evento(const SDL_Event *e) {
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE) {
     // Voltar no duelo volta ao resumo, com o anel no mesmo amigo.
     if (modo == PF_DUELO) { sairDuelo(); return; }
-    perfil_fechar(); return;
+    // #461 Voltar em escada: so SINALIZA querSair; o app abre a barra POR CIMA do
+    // perfil (a pagina continua desenhada). Fechar aqui (perfil_fechar zera
+    // `aberto`) fazia a `entrada` cair a 0 e o perfil sumir sob a barra (tela
+    // cinza). Quem fecha de verdade e o trocarTela ao ir pro Inicio.
+    sair = 1; return;
   }
   if (modo == PF_DUELO) { eventoDuelo(k, ok); return; }
   if(k==SDLK_r || ((!temDados || erro[0]) &&
@@ -503,7 +507,15 @@ void perfil_evento(const SDL_Event *e) {
     if(!carregando)pedirAtualizar=1;
     return;
   }
-  if (!temDados) { if (k == SDLK_UP) pediuRelogio = 1; return; }
+  // Sem dados (erro/carregando): ESQUERDA e CIMA ainda precisam ALCANCAR a barra
+  // — senao um perfil que falhou ao carregar prende a pessoa nele. Mesmo criterio
+  // das paradas com dado: ESQUERDA sai; CIMA sai no topo (abre a barra) e pede o
+  // relogio no lateral.
+  if (!temDados) {
+    if (k == SDLK_LEFT) sair = 1;
+    else if (k == SDLK_UP) { if (ajustes_menu_topo()) sair = 1; else pediuRelogio = 1; }
+    return;
+  }
   // DUAS paradas de verdade, lado a lado: o calendario a esquerda e a lista de
   // mais vistos a direita. Esquerda/direita troca de coluna quando a coluna
   // atual acaba; dentro do calendario as setas andam dia a dia, com

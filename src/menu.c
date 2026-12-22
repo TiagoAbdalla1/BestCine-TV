@@ -193,6 +193,12 @@ static int   mudou   = 0;
 // `semRail`: a camada nao tem rail (a pagina do titulo); a barra nasce e some
 // pela opacidade em vez de crescer da rail fixa.
 static int   sobre   = 0, semRail = 0, escolheu = 0;
+// #461 barra lateral no guia: a tela TV ao Vivo pede a rail SO como overlay (o
+// app liga por tela). Com isso railFixa() devolve 0 la — sem pilula fixa
+// reservando espaco ao lado da sidebar propria do guia; a barra so cobre ao
+// ganhar foco, como no modo recolhido. Fora do guia o app desliga, e volta ao
+// que o ajuste "Barra lateral" mandar.
+static int   railRecolher = 0;
 // `desliza`: rampa reta do veu (0 fechado .. 1 aberto). `expande`: a FORMA
 // do painel (rail -> aberto), na mola da ilha; passa de 1 no repique.
 static float desliza = 0.0f;
@@ -205,6 +211,7 @@ static int   pediuColecao = -1;   // col_folder da pasta escolhida na barra
 // Busca, como sempre; segurado NV_HOLD_MS = o Spotlight, com o dedo ainda no
 // botao (menu_atualizar), como o menu do cartaz.
 static int    buscaOk, buscaLongo, pediuSpot;
+static int    pediuSair;   // #461 Voltar em escada: barra no Inicio + Voltar pede a saida
 static Uint32 buscaDesde;
 static int    aquecPasso = 0, aquecLayout = -1;
 static unsigned aquecProxQuadro = 0;
@@ -533,6 +540,7 @@ static void escolher(void) {
 int menu_pediu_trocar(void) { int p = pediuTrocar; pediuTrocar = 0; return p; }
 int menu_pediu_colecao(void) { int c = pediuColecao; pediuColecao = -1; return c; }
 int menu_pediu_spotlight(void) { int p = pediuSpot; pediuSpot = 0; return p; }
+int menu_pediu_sair(void) { int p = pediuSair; pediuSair = 0; return p; }
 
 void menu_evento(const SDL_Event *e) {
   if (!aberto) return;
@@ -561,7 +569,17 @@ void menu_evento(const SDL_Event *e) {
   // Mesmo conjunto de teclas de "voltar" que o detalhe aceita: no controle e o
   // Back, no teclado cada pessoa alcanca uma diferente.
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
-      k == SDLK_DELETE) { menu_fechar(); return; }
+      k == SDLK_DELETE) {
+    // #461 Voltar em escada. Barra POR CIMA de uma pagina (sobre): Voltar volta
+    // pra pagina, como sempre. Barra normal: Voltar DESCE um nivel — vai pro
+    // Inicio com a barra ainda aberta; ja no Inicio, pede a saida (o app faz via
+    // menu_pediu_sair). Descer e sair aqui; subir/entrar continua em BAIXO/DIREITA.
+    if (sobre) { menu_fechar(); return; }
+    if (destino == MENU_INICIO) { pediuSair = 1; return; }
+    linha = MENU_INICIO;
+    destino = MENU_INICIO; mudou = 1;
+    return;
+  }
 
   // BARRA NO TOPO (#461): ESQUERDA/DIREITA andam pelos itens (sao o CIMA/BAIXO
   // da rail), BAIXO devolve o foco ao conteudo, CIMA ja e a borda da tela.
@@ -757,7 +775,8 @@ static void desenhaRodape(const MenuGeo *g, float e, float alpha, float foco, fl
 
 // O PAINEL ESTA NA TELA? E com que forma. Fechado e assentado, com a rail
 // fixa, e a rail (e = 0); recolhida e fechada, nada.
-static int railFixa(void) { return !topo() && !ajustes_rail_recolhida() && !(sobre && semRail); }
+static int railFixa(void) { return !topo() && !ajustes_rail_recolhida() && !(sobre && semRail) && !railRecolher; }
+void menu_rail_recolher(int on) { railRecolher = on; }   // #461: o app forca overlay na TV ao Vivo
 
 // Borda direita do menu classico, em px da tela REAL (o menu e camada
 // ampliada, escala.h), para a ilha do relogio. Abrindo, devolve logo a largura
@@ -776,12 +795,42 @@ float menu_barra_borda(void) {
 }
 
 static void menu_desenharCorpo_(Uint32 agora);
+// #461 Voltar em escada: a barra aberta SOBRE o Inicio e o ultimo degrau — dali
+// o proximo Voltar fecha o app. Antes era o home que avisava "aperte de novo
+// para sair" (sairPerguntadoEm); agora TODO Voltar sobe ate a barra e, no
+// Inicio, mais um sai — entao a dica mora aqui, presa a barra. Mesmo texto, a
+// caixa de vidro centralizada em baixo. Nao no modo "sobre" (barra por cima de
+// um detalhe): la o Voltar so fecha a barra, nao sai.
+#define MENU_DICA_SAIR_MS 4000u
+static Uint32 menuDicaSairEm;    // instante em que a barra chegou ao Inicio
+static int    menuDicaSairAnt;   // estado "mais um Voltar sai" no quadro anterior
+static void menuDicaSair(float a) {
+  TxtLinha t = txt_linha(TXT_CAPTION,
+                         "Aperte Voltar de novo para sair do aplicativo",
+                         232, 234, 240, 255);
+  GfxRect caixa = { (NV_TELA_W - t.w - 56.0f) * 0.5f, NV_TELA_H - 118.0f,
+                    t.w + 56.0f, t.h + 28.0f };
+  gfx_cor(caixa, 14.0f / caixa.h, 0.10f, 0.10f, 0.12f, 0.96f * a);
+  txt_desenhar_alpha(t, caixa.x + 28.0f, caixa.y + 14.0f, 0.98f * a);
+}
 // Camada ampliada no fator fixo do menu (NV_MENU_ESCALA): o corpo desenha na
 // tela virtual dele.
 void menu_desenhar(Uint32 agora) {
   float ant = gfx_escala();
   gfx_escala_sair(NV_MENU_ESCALA);   // fator FIXO, nao o do Tamanho da interface
   menu_desenharCorpo_(agora);
+  // #461 dica de saida: arma ao CHEGAR no Inicio com a barra aberta (o ultimo
+  // degrau) e some em MENU_DICA_SAIR_MS, como o aviso antigo do home — nao fica
+  // fixa enquanto o foco mora na barra. Reaparece se sair do Inicio e voltar.
+  { int saida = aberto && !sobre && destino == MENU_INICIO;
+    if (saida && !menuDicaSairAnt) menuDicaSairEm = SDL_GetTicks();
+    menuDicaSairAnt = saida;
+    if (saida) {
+      Uint32 dt = SDL_GetTicks() - menuDicaSairEm;
+      if (dt <= MENU_DICA_SAIR_MS)
+        menuDicaSair(dt > MENU_DICA_SAIR_MS - 400u
+                       ? (float)(MENU_DICA_SAIR_MS - dt) / 400.0f : 1.0f);
+    } }
   gfx_escala_sair(ant);
 }
 static void menu_desenharCorpo_(Uint32 agora) {

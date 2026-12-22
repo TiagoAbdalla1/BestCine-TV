@@ -55,6 +55,9 @@ void menu_fechar(void);
 // em menu_escolheu para o app fechar a camada e navegar. `semRailFixa` 1 quando
 // a camada nao mostra a rail (a pagina do titulo): o painel nasce sem ela.
 void menu_abrir_sobre(int semRailFixa);
+// #461: forca a rail lateral a ser SO overlay (recolhida) nesta tela, mesmo com
+// o ajuste "Barra lateral" em fixo. O app liga na TV ao Vivo e desliga fora.
+void menu_rail_recolher(int on);
 // 1 desde menu_abrir_sobre ate a saida da barra assentar: e o que o app usa
 // para desenhar a barra por cima da camada (inclusive recolhendo).
 int  menu_sobre(void);
@@ -92,6 +95,7 @@ int  menu_pediu_trocar(void);
 int  menu_pediu_colecao(void);
 // OK SEGURADO em "Buscar": abrir o Spotlight. Consome a flag.
 int  menu_pediu_spotlight(void);
+int  menu_pediu_sair(void);   // #461 Voltar em escada: barra no Inicio + Voltar
 
 // --- O MENU DOS LAYOUTS CLASSICOS -------------------------------------------
 // MODERNA: uma ilha flutuante na margem da ilha do relogio (x NV_MENU_MODERNA_X,

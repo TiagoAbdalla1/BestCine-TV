@@ -2717,11 +2717,11 @@ static void home_evento_(const SDL_Event *e) {
       sairPerguntadoEm = 0;
       return;
     }
-    if (!sairPerguntadoEm || SDL_GetTicks() - sairPerguntadoEm > HOME_SAIR_MS) {
-      sairPerguntadoEm = SDL_GetTicks();
-      return;
-    }
-    sair = 1;
+    // #461 Voltar em escada: ja no canto (o root da home), Voltar ABRE A BARRA
+    // de navegacao, em vez de armar a saida. So a barra aberta + Voltar sai
+    // (menu.c devolve isso por menu_pediu_sair). O canto e o "degrau" antes dela,
+    // igual as outras telas sobem ate o root antes de abrir a barra.
+    pedidoMenu = 1;
     return;
   }
 #endif

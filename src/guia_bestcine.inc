@@ -712,6 +712,9 @@ static void bcPonteiroCardAtivar(int i, int b) {
   }
 }
 
+// #461: primeiro acesso ao modo Lista arma o carregamento da previa do canal
+// em foco (consumido em bcGradeAtualizar quando a lista fica pronta).
+static int bcPreviaInicialPend;
 static void bcGradeAbrir(void) {
   bcOkDesde = 0;
   bcOkLongo = 0;
@@ -722,6 +725,7 @@ static void bcGradeAbrir(void) {
   bcAjustarFoco();
   if (bcAltLista()) bcZona = 1;
   else bcZona = bcAreaDireitaTemItens() ? 1 : 0;
+  bcPreviaInicialPend = 1;   // #461: auto-previa do 1o canal no acesso
 }
 
 static float bcJogosYDe(int visIdx) {
@@ -738,6 +742,18 @@ static void bcGradeAtualizar(float dt, Uint32 agora) {
   int n = bcListaN();
   bcJogosSincronizar();
   bcAjustarFoco();
+
+  // #461: primeiro acesso ao modo Lista — ja carrega a previa do canal em foco
+  // (o 1o da lista) em vez de esperar o OK. One-shot: consumido quando a lista
+  // fica pronta; se o OK ja carregou algo (previewId), so limpa o pedido.
+  if (bcPreviaInicialPend) {
+    if (!bcAltLista()) bcPreviaInicialPend = 0;
+    else if (n > 0 && !player_aberto()) {
+      GCanal *c = bcListaCanal(bcGridFoco);
+      if (c && c->id[0] && previewId[0] == 0) previewPedir(c);
+      bcPreviaInicialPend = 0;
+    }
+  }
 
   if (bcOkDesde && !bcOkLongo && segurar_venceu(agora, bcOkDesde, "guia-bc")) {
     bcOkLongo = 1;
@@ -913,7 +929,14 @@ static int bcGradeEvento(const SDL_Event *e) {
   bcAjustarFoco();
   if (bcAltLista()) {
     if (bcZona == 2) {
-      if (k == SDLK_LEFT) { if (bcTopoFoco > 0) bcTopoFoco--; else bcZona = 1; }
+      // #461 barra lateral no Lista: a lista usa ESQUERDA/DIREITA pra trocar
+      // categoria, entao a barra e alcancada pelo 1o botao do topo — ESQUERDA
+      // nele pede a barra (so no LATERAL; no topo volta a lista, como antes).
+      if (k == SDLK_LEFT) {
+        if (bcTopoFoco > 0) bcTopoFoco--;
+        else if (!ajustes_menu_topo()) querSair = 1;
+        else bcZona = 1;
+      }
       else if (k == SDLK_RIGHT) { if (bcTopoFoco < 1) bcTopoFoco++; }
       else if (k == SDLK_UP && ajustes_menu_topo()) querSair = 1;   // #461: CIMA cede foco a barra do topo (fixo ou recolhido)
       else if (k == SDLK_DOWN) bcZona = 4;   // #461 item 4: desce dos botoes para o chip de categoria
@@ -951,6 +974,11 @@ static int bcGradeEvento(const SDL_Event *e) {
       else if (bcCatSel == BC_CAT_JOGOS && bcJogosSportChips(NULL, NULL) > 0) bcZona = 3;
       else { bcZona = 2; bcTopoFoco = 0; }
     }
+    // #461 barra lateral no guia: a sidebar e a coluna mais a esquerda — o
+    // ESQUERDA nela pede a barra, mas SO no modo LATERAL (no topo a barra mora em
+    // cima, alcancada pelo CIMA). querSair + saiuPorEsquerda fazem o app abrir a
+    // barra; sidebar_permitida() libera o guia e o bloco "fechar" cuida do resto.
+    else if (k == SDLK_LEFT && !ajustes_menu_topo()) querSair = 1;
     return 1;
   }
 
@@ -1380,7 +1408,7 @@ static void bcListaDesenhar(float a, Uint32 agora) {
     st = txt_linha(TXT_CAPTION, sub, 148, 163, 184, 255);
     txt_desenhar_alpha(st, BC_L_LIST_X, BC_TOP_Y + 46.0f, a);
   }
-  bcTopoBotoes(a, BC_L_DET_X + BC_L_PV_W);   // #461: alinhado ao fim do quadro de preview
+  { GfxRect pvr; bcListaPvRect(&pvr); bcTopoBotoes(a, pvr.x + pvr.w); }   // alinhado ao fim do quadro de preview (centralizado no painel)
 
   // Chip de categoria (seletor horizontal com setas)
   {
