@@ -3163,6 +3163,16 @@ static void janelaAnimar(PlrRect de, PlrRect para) {
   janAtiva = 0;
   aplicarAspecto();
 #else
+  // Modo desempenho / "Animações reduzidas": sem o deslize de janela (o zoom
+  // mini<->cheia pesa na GPU fraca) — vai DIRETO ao destino, no mesmo estado
+  // final de janelaPasso em janT>=1. Quem quer a animação fica no modo normal.
+  if (ajustes_animacoes_reduzidas()) {
+    (void)de;
+    janPara = janAgora = para; janAtiva = 0;
+    if (mini) janelaMandar(miniDestino());
+    else aplicarAspecto();
+    return;
+  }
   janDe = de; janPara = para; janAgora = de; janT = 0.0f; janEm = 0; janAtiva = 1;
 #endif
 }

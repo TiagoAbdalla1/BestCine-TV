@@ -319,6 +319,8 @@ void wpui_tela_evento(const SDL_Event *e) {
       else telaSaiuEsq = 1;
     } else if (k == SDLK_RIGHT) {
       if (telaTopoIdx < 1) telaTopoIdx++;
+    } else if (k == SDLK_UP && ajustes_menu_topo()) {
+      telaQuerSair = 1;   // #461: CIMA no topo cede foco a barra do menu NO TOPO (fixo/recolhido)
     } else if (k == SDLK_DOWN) {
       if (st.ativo) telaZona = WPT_ZONA_BANNER;
       else telaZona = WPT_ZONA_FILTRO;

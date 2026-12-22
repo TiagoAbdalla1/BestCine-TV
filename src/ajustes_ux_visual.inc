@@ -42,6 +42,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_RAIL_MODERNA: return "aj_panel-left";
     case AJ_RAIL: return "aj_panel-left";
     case AJ_MENU_TOPO: return "aj_panel-top";
+    case AJ_MENU_TOPO_FIXO: return "aj_panel-top";
     case AJ_ABAS_ESTILO: return "aj_panel-top";
     case AJ_TECLADO_ANDROID: return "aj_keyboard";
     case AJ_FALHA_PROVEDORES: case AJ_FALHA_PROVEDOR_ORDEM: case AJ_FALHA_RD_LIMITE:

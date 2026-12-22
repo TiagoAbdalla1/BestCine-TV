@@ -54,6 +54,9 @@ int  ajustes_menu_ordem(int *ordem, int n);
 void ajustes_ltv_ordem(int *ordem);
 // Na categoria Todos, os favoritos primeiro. 1 = ligado.
 int  ajustes_ltv_fav_todos(void);
+// Modo de visualizacao da TV ao vivo: 0 = Grade (cards), 1 = Lista (lista).
+int  ajustes_ltv_alt(void);
+void ajustes_ltv_alt_definir(int lista);
 // O destino que o item Inicio abre (MENU_INICIO = a Home de filmes e series).
 int  ajustes_inicio_destino(void);
 // Codigo de menuOrdemLocal para uma ordem em ids do enum (-1 = nao e permutacao).
@@ -353,6 +356,8 @@ int   ajustes_rail_recolhida(void);     // collapseSidebar
 // #461: 1 = o menu e uma barra no topo (menu.c), sem rail na esquerda. 0 no
 // layout Dinamica e no telefone em retrato.
 int   ajustes_menu_topo(void);
+// #461: 1 = menu no topo FIXO (sempre visivel, reserva faixa no alto). 0 fora disso.
+int   ajustes_menu_topo_fixo(void);
 int   ajustes_abas_estilo(void);   // 0 Chips, 1 Menu suspenso, 2 Barra central, 3 Paginas, 4 Menu no topo
 void  ajustes_definir_abas_estilo(int estilo);
 int   ajustes_rail_moderna(void);       // modernSidebar
@@ -438,6 +443,11 @@ float ajustes_rail_largura_fixa(void);
 // de antes, byte por byte; fixa, o conteudo anda para a direita e ENCOLHE —
 // quem tem grade tira colunas a partir de `w`, nao escala nem corta.
 void  ajustes_area_conteudo(float padEsq, float padDir, float *x, float *w);
+// ESPELHO VERTICAL (#461): com o menu no topo FIXO, a faixa reservada no alto;
+// 0 em qualquer outro caso. ajustes_conteudo_y e a origem Y do conteudo (faixa +
+// respiro), analoga a ajustes_conteudo_x. UNICA fonte desse numero.
+float ajustes_menu_topo_altura_fixa(void);
+float ajustes_conteudo_y(void);
 
 // --- LAYOUT: rotulos e metadados --------------------------------------------
 int   ajustes_rotulos_poster(void);     // posterLabelsEnabled

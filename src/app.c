@@ -910,12 +910,22 @@ const char *app_tela_nome(void) {
   if ((unsigned)tela < sizeof NOMES / sizeof *NOMES) return NOMES[tela];
   return "?";
 }
-static int saiuPorEsquerda, saiuPorCima;   // a ultima tecla foi ESQUERDA ou CIMA (ver app_evento)
+static int saiuPorEsquerda, saiuPorCima, saiuPorVoltar;   // a ultima tecla foi ESQUERDA, CIMA ou VOLTAR (ver app_evento)
+static Uint32 inicioSairEm;   // guarda de duplo-Voltar quando o Inicio custom e a raiz do perfil
 // A barra e uma camada de navegacao, mas nao pode disputar o Guia de TV nem
 // um canal minimizado. Manter a regra aqui evita que cada tela invente sua
 // propria nocao de PiP/Guia.
 static int sidebar_permitida(void) {
-  return tela != TELA_GUIA && !player_mini_ativo();
+  // #461: no Guia de TV a barra entra em QUALQUER modo de TOPO (fixo reserva a
+  // faixa de cima; recolhido abre como overlay no CIMA e depois oculta — o dono
+  // confirmou que no guia tudo bem cobrir, pois some). Sem isso o guia virava
+  // armadilha no recolhido (sem como ir a outra aba). So no modo LATERAL ela
+  // fica fora do guia (la o ESQUERDA troca categoria). Vem ANTES do mini-player:
+  // a previa roda como mini, e sem esta ordem carregar uma previa fazia a barra
+  // sumir. guia_bestcine.inc desce o conteudo so no fixo.
+  if (tela == TELA_GUIA) return ajustes_menu_topo();
+  if (player_mini_ativo()) return 0;
+  return 1;
 }
 #ifdef NV_TOUCH_UI
 static int sidebarToquePode(void) {
@@ -925,7 +935,7 @@ static int sidebarToquePode(void) {
 }
 static void sidebarToqueAbrirTela(Tela origem) {
   if (!sidebarToquePode() || tela != origem || detail_aberto() || vertudo_aberta()) return;
-  saiuPorEsquerda = saiuPorCima = 0;
+  saiuPorEsquerda = saiuPorCima = saiuPorVoltar = 0;
   menu_abrir();
 }
 #define SIDEBAR_TOQUE_TELA(nome, origem) static void nome(void) { sidebarToqueAbrirTela(origem); }
@@ -945,12 +955,12 @@ SIDEBAR_TOQUE_TELA(sidebarToqueParty, TELA_WATCHPARTY)
 #undef SIDEBAR_TOQUE_TELA
 static void sidebarToqueDetalhe(void) {
   if (!sidebarToquePode() || !detail_aberto()) return;
-  saiuPorEsquerda = saiuPorCima = 0;
+  saiuPorEsquerda = saiuPorCima = saiuPorVoltar = 0;
   menu_abrir_sobre(1);
 }
 static void sidebarToqueLista(void) {
   if (!sidebarToquePode() || !vertudo_aberta() || detail_aberto()) return;
-  saiuPorEsquerda = saiuPorCima = 0;
+  saiuPorEsquerda = saiuPorCima = saiuPorVoltar = 0;
   menu_abrir_sobre(0);
 }
 static void sidebarToqueRegistrar(int contexto) {
@@ -3943,6 +3953,7 @@ static void perfilAbrirSessao(int antes) {
   menu_definir_destino(MENU_INICIO);
   inicioPendente = 1;
   saiuPorEsquerda = 0;
+  inicioSairEm = 0;
   ilhasinais_perfil_trocado();
   enquete_perfil_trocado();
   perfilSessaoAplicada = sessao;
@@ -3977,6 +3988,16 @@ static void abrirDestino(int d) {
   // para o preview (sem recarregar) — o PiP nao tem mais lugar no guia.
   if (t == TELA_GUIA && player_mini_ativo() && player_id_canal()[0]) guiaComCanalNoAr();
   else trocarTela(t);
+}
+// Entra direto na tela do "Conteudo do Inicio" do perfil, ja inicializada, sem
+// passar um quadro pela Home de Filmes — mata o flash quando o Inicio foi
+// trocado. Inicio de fabrica (Filmes): segue sendo a propria Home, igual a
+// sempre, sem troca nenhuma.
+static void entrarNoInicioDoPerfil(void) {
+  inicioPendente = 0;
+  menu_definir_destino(MENU_INICIO);
+  if (ajustes_inicio_destino() != MENU_INICIO) abrirDestino(MENU_INICIO);
+  else tela = TELA_HOME;
 }
 
 int app_iniciar(const char *dirArte) {
@@ -4863,7 +4884,12 @@ void app_evento(const SDL_Event *e) {
   // O PiP continua podendo acompanhar a navegacao, mas a barra nao pode
   // capturar o D-pad por cima dele. Se um canal foi minimizado enquanto a
   // barra estava em animacao, fecha a camada antes de devolver as teclas.
-  if (player_mini_ativo() && menu_aberto()) {
+  // #461: EXCECAO — a previa do guia (mini no guia) com o menu NO TOPO FIXO:
+  // ali a barra reserva a faixa de cima e NAO cobre a previa, entao pode receber
+  // o D-pad. Sem isso, subir pra barra com a previa no ar fechava-a na hora
+  // (foco "descia sozinho" de volta pros botoes).
+  if (player_mini_ativo() && menu_aberto() &&
+      !(player_mini_no_guia_ativo() && tela == TELA_GUIA && ajustes_menu_topo())) {
     menu_fechar();
     return;
   }
@@ -4873,8 +4899,13 @@ void app_evento(const SDL_Event *e) {
   // por essa tecla, a home volta JA com a barra aberta em vez de exigir um
   // segundo ESQUERDA. `saiuPorEsquerda` e o que o bloco de sair le.
   if (e->type == SDL_KEYDOWN) {
-    saiuPorEsquerda = (e->key.keysym.sym == SDLK_LEFT);
-    saiuPorCima = (e->key.keysym.sym == SDLK_UP);
+    SDL_Keycode sTecla = e->key.keysym.sym;
+    saiuPorEsquerda = (sTecla == SDLK_LEFT);
+    saiuPorCima = (sTecla == SDLK_UP);
+    // VOLTAR de verdade: so ele pode navegar/sair no bloco de "fechar". Um flag
+    // de "quer sair" preso de um UP/LEFT que ja abriu a barra nao conta (#461).
+    saiuPorVoltar = (sTecla == SDLK_AC_BACK || sTecla == SDLK_ESCAPE ||
+                     sTecla == SDLK_BACKSPACE || sTecla == SDLK_DELETE);
   }
   if (spotAtalho(e) && spotPode()) { spotAbrir(e->key.keysym.sym == SPOT_TECLA_VOZ); return; }
   if (player_aberto()) { player_evento(e); return; }
@@ -4903,7 +4934,7 @@ void app_evento(const SDL_Event *e) {
     // do controle ainda cairiam na pagina.
     if (detail_aberto() && detail_pediu_menu() && sidebar_permitida()) {
       menu_abrir_sobre(1);
-      saiuPorEsquerda = saiuPorCima = 0;
+      saiuPorEsquerda = saiuPorCima = saiuPorVoltar = 0;
     }
     { char im[24];
       if (detail_aberto() && detail_pediu_amigos(im, sizeof im)) abrirSocialNoTitulo(im); }
@@ -4928,7 +4959,7 @@ void app_evento(const SDL_Event *e) {
     // Por cima: DIREITA/Voltar voltam para a lista, um destino a fecha.
     if (vertudo_aberta() && vertudo_pediu_menu() && sidebar_permitida()) {
       menu_abrir_sobre(0);
-      saiuPorEsquerda = saiuPorCima = 0;
+      saiuPorEsquerda = saiuPorCima = saiuPorVoltar = 0;
     }
     return;
   }
@@ -4961,7 +4992,7 @@ void app_evento(const SDL_Event *e) {
   if (((tela == TELA_HOME && home_pediu_menu()) ||
        (tela == TELA_WATCHPARTY && wpui_tela_saiu_esquerda())) && sidebar_permitida()) {
     menu_abrir();
-    saiuPorEsquerda = saiuPorCima = 0;
+    saiuPorEsquerda = saiuPorCima = saiuPorVoltar = 0;
   }
 }
 
@@ -5423,8 +5454,7 @@ void app_atualizar(float dt, Uint32 agora) {
         // A tela de escolha pode ter parado o primeiro ciclo enquanto ainda
         // aguardava uma resposta. Idempotente quando ele ja esta rodando.
         sync_iniciar();
-        tela = TELA_HOME;
-        menu_definir_destino(MENU_INICIO);
+        entrarNoInicioDoPerfil();
       }
       return;
     }
@@ -5446,7 +5476,7 @@ void app_atualizar(float dt, Uint32 agora) {
         fflush(stdout);
         perfilsel_preparar(0, agora);
         home_ir_topo();
-        tela = TELA_HOME;
+        entrarNoInicioDoPerfil();
       }
       return;
     }
@@ -5455,7 +5485,7 @@ void app_atualizar(float dt, Uint32 agora) {
     // otherwise discovery refuses every round of the unopened session.
     if (perfilsel_concluido() && perfis_sessao_geracao() == perfilSessaoAplicada) {
       sync_iniciar();
-      tela = TELA_HOME;
+      entrarNoInicioDoPerfil();
     }
     return;
   }
@@ -5796,7 +5826,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // na linha "Addons" (antes a Esquerda abria a barra lateral e o Voltar caia
   // no indice dos Ajustes).
   if (tela == TELA_ADDONS && addonsui_quer_sair()) {
-    saiuPorEsquerda = saiuPorCima = 0;
+    saiuPorEsquerda = saiuPorCima = saiuPorVoltar = 0;
     ajustes_voltar_de_lista(0);
     trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES);
   }
@@ -5834,7 +5864,7 @@ void app_atualizar(float dt, Uint32 agora) {
   }
   // Plugins (F09): o mesmo caminho da lista de addons (abre de Ajustes, volta a ela).
   if (tela == TELA_PLUGINS && pluginsui_quer_sair()) {
-    saiuPorEsquerda = saiuPorCima = 0;
+    saiuPorEsquerda = saiuPorCima = saiuPorVoltar = 0;
     ajustes_voltar_de_lista(1);
     trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES);
   }
@@ -5899,8 +5929,9 @@ void app_atualizar(float dt, Uint32 agora) {
     if (fechar) {
       // ESQUERDA na borda abre a barra SOBRE a tela atual. Voltar continua
       // sendo a saída normal para a Home; assim o foco da tela não é perdido
-      // só para alcançar a navegação principal.
-      if ((saiuPorEsquerda || saiuPorCima) && sidebar_permitida()) {
+      // só para alcançar a navegação principal. #461: com o menu NO TOPO, a
+      // ESQUERDA nao abre a barra (ela mora em cima) — so a CIMA a alcanca.
+      if (((saiuPorEsquerda && !ajustes_menu_topo()) || saiuPorCima) && sidebar_permitida()) {
         menu_abrir();
       } else if (tela == TELA_SOCIAL && socialDoPerfil) {
         trocarTela(TELA_PERFIL);
@@ -5908,11 +5939,29 @@ void app_atualizar(float dt, Uint32 agora) {
         perfil_voltar_ao_duelo();
       } else {
         // Voltar vai ao Inicio (a tela do "Conteudo do Inicio"). No proprio
-        // Inicio fora da Home, a Home: e ela que pergunta antes de fechar o app.
-        if (tela != telaDoDestino(MENU_INICIO)) { abrirDestino(MENU_INICIO); menu_definir_destino(MENU_INICIO); }
-        else { trocarTela(TELA_HOME); menu_definir_destino(MENU_FILMES); }
+        // Inicio CUSTOM (ele e a raiz do perfil), Voltar SAI do app com a mesma
+        // guarda de duplo-Voltar da Home — nunca cai na Home de Filmes. No Inicio
+        // de fabrica este ramo nao e alcancado: la o Inicio E a Home (TELA_HOME),
+        // tratada no "else if (home_quer_sair())" abaixo.
+        // #461: quer_sair de Biblioteca/Ajustes e um NIVEL persistente (nao se
+        // limpa). No frame da tecla a barra abre acima; no frame seguinte o nivel
+        // e relido com as flags ja zeradas e NAO pode navegar pro Inicio sozinho.
+        // So navega/sai com tecla fresca de navegacao (Voltar/Cima/Esquerda).
+        if (!saiuPorVoltar && !saiuPorCima && !saiuPorEsquerda) { /* nivel preso sem tecla: nada */ }
+        else if (tela != telaDoDestino(MENU_INICIO)) { abrirDestino(MENU_INICIO); menu_definir_destino(MENU_INICIO); }
+        // No proprio Inicio custom, SO o VOLTAR de verdade arma/sai. Um flag de
+        // "quer sair" preso (ex.: UP com o menu no topo, que ja abriu a barra e
+        // nao zera sozinho) chegava aqui numa tecla qualquer e fechava o app.
+        else if (!saiuPorVoltar) { /* flag preso de UP/LEFT: ignora, nao e saida */ }
+        else if (!inicioSairEm || SDL_GetTicks() - inicioSairEm > 3000u) {
+          inicioSairEm = SDL_GetTicks();   // o aviso e desenhado em app_desenhar
+          // O guia se fecha (aberta=0) no Voltar; como ficamos nele (Inicio
+          // custom), reabre pra nao sobrar a tela cinza — mesmo padrao do
+          // app.c:3800. As outras telas nao fazem teardown: nada a fazer.
+          if (tela == TELA_GUIA && !guia_aberta()) guia_abrir();
+        } else sair = 1;
       }
-      saiuPorEsquerda = saiuPorCima = 0;
+      saiuPorEsquerda = saiuPorCima = saiuPorVoltar = 0;
     }
   } else if (home_quer_sair()) {
     sair = 1;
@@ -6932,6 +6981,21 @@ void app_atualizar(float dt, Uint32 agora) {
   // O botao "Guia" do OSD do canal: o mesmo guia completo, com o canal no
   // preview e tocando.
   if (player_pediu_guia_cheio() && player_aberto() && player_id_canal()[0]) guiaComCanalNoAr();
+  // #461 item 3: VOLTAR da tela cheia de um canal, no modo Lista, volta pro
+  // guia com a previa AINDA tocando (minimiza pro preview do Lista, SEM
+  // recarregar) em vez de fechar. NAO da pra usar guiaComCanalNoAr: ele exige
+  // guia_usa_preview() (retrato + previewLigado), falso na TV em paisagem, e
+  // fecharia o canal. O preview do Lista tem rect proprio (guia_preview_rect o
+  // devolve) e player_minimizar_para_guia zera pediuSair/saindo, cancelando a saida.
+  if (player_quer_sair() && player_aberto() && player_id_canal()[0] &&
+      !player_mini_ativo() && tela == TELA_GUIA && guia_aberta() &&
+      ajustes_ltv_alt() == 1) {
+    char cid[80]; float px, py, pw, ph;
+    snprintf(cid, sizeof cid, "%s", player_id_canal());
+    guia_preview_rect(&px, &py, &pw, &ph);
+    player_minimizar_para_guia(px, py, pw, ph);
+    guia_adotar_canal(cid);
+  }
   // Sessao do preview sem guia na tela (saiu por um caminho que nao passou
   // pelo sair() do guia): nao fica tocando escondida.
   if (player_mini_no_guia_ativo() && !player_janela_animando(NULL, NULL, NULL, NULL) &&
@@ -7364,8 +7428,9 @@ static void desenharAtrasDoPainel(void *ctx) {
     // diagnosticos) tem titulo proprio nesse canto: la ela some na hora, e a
     // barra abre pelo ESQUERDA na borda e pela faixa do ponteiro.
     menu_pilula_mostrar(vertudo_aberta() || detail_aberto() ? -1.0f   // "Ver tudo"/colecao/pagina tem cabecalho proprio
+                        : ajustes_menu_topo_fixo() ? 1.0f   // #461 fixo: a tira fica SEMPRE visivel (reserva a faixa)
                         : tela == TELA_HOME ? home_topo_fracao()
-                        : ajustes_menu_topo() ? -1.0f   // #461: a barra no topo fechada so mora na home
+                        : ajustes_menu_topo() ? -1.0f   // #461 recolhido: a barra no topo fechada so mora na home
                         : (tela == TELA_EXPLORAR || tela == TELA_BUSCA ||
                            tela == TELA_BIBLIOTECA || tela == TELA_AGENDA ||
                            tela == TELA_WATCHPARTY ||
@@ -7852,6 +7917,20 @@ void app_desenhar(Uint32 agora) {
   if (dicascontrole_visivel()) {
     CAMADA_SE(dicascontrole_ocupado());
     dicascontrole_desenhar(agora);
+  }
+  // AVISO DE SAIDA DO INICIO CUSTOM (#461). A home desenha o seu em home.c; nas
+  // outras telas que viram o Inicio do perfil (TV ao vivo, Biblioteca, ...) o
+  // aviso sai aqui, pelo app, porque player_toast so aparece sobre o player.
+  // Mesma caixa e texto da home (home.c: pergunta de saida).
+  if (tela != TELA_HOME && tela == telaDoDestino(MENU_INICIO) &&
+      inicioSairEm && SDL_GetTicks() - inicioSairEm <= 3000u) {
+    TxtLinha t = txt_linha(TXT_CAPTION,
+                           "Aperte Voltar de novo para sair do aplicativo",
+                           232, 234, 240, 255);
+    GfxRect caixa = { (NV_TELA_W - t.w - 56.0f) * 0.5f, NV_TELA_H - 118.0f,
+                      t.w + 56.0f, t.h + 28.0f };
+    gfx_vidro_ou_solido(caixa, 14.0f / caixa.h, GFX_VIDRO_DENS, 1.0f, 0.10f, 0.10f, 0.12f, 0.96f);
+    txt_desenhar_alpha(t, caixa.x + 28.0f, caixa.y + 14.0f, 0.98f);
   }
 }
 

@@ -2,19 +2,22 @@
 // a esquerda + grade de 5 colunas de cards grandes com logo centralizado, estrela
 // de favoritos e programacao ao vivo real). Incluido por src/guia.c.
 
+// #461: o menu no TOPO FIXO reserva uma faixa no alto (ajustes_conteudo_y, 0 em
+// qualquer outro caso) — a origem vertical desce e a extensao encolhe, o fundo
+// (*_BOT) fica cravado. Sem barra fixa, os numeros sao os de sempre, byte a byte.
 #define BC_SIDE_X      44.0f
-#define BC_SIDE_Y      34.0f
+#define BC_SIDE_Y     (34.0f + ajustes_conteudo_y())
 #define BC_SIDE_W     344.0f
-#define BC_SIDE_H    1012.0f
-#define BC_CAT_TOP    128.0f
+#define BC_SIDE_H    (1012.0f - ajustes_conteudo_y())
+#define BC_CAT_TOP   (128.0f + ajustes_conteudo_y())
 #define BC_CAT_BOT   1024.0f
 #define BC_CAT_ROW     56.0f
 #define BC_CAT_GAP      6.0f
 
 #define BC_MAIN_X     416.0f
 #define BC_MAIN_W    1460.0f
-#define BC_TOP_Y       34.0f
-#define BC_GRID_TOP   128.0f
+#define BC_TOP_Y      (34.0f + ajustes_conteudo_y())
+#define BC_GRID_TOP  (128.0f + ajustes_conteudo_y())
 #define BC_GRID_BOT  1004.0f
 #define BC_COLS         5
 #define BC_CARD_W     276.0f
@@ -32,9 +35,24 @@
 #define BC_JOGO_H_ABERTO  220.0f
 #define BC_JOGO_GAP        14.0f
 
+// ---- Modo Lista (lista de canais a esquerda + painel do canal em foco) ----
+#define BC_L_LIST_X     44.0f
+#define BC_L_LIST_W    672.0f
+#define BC_L_CHIP_Y   (122.0f + ajustes_conteudo_y())
+#define BC_L_CHIP_H     60.0f
+#define BC_L_LIST_TOP (206.0f + ajustes_conteudo_y())
+#define BC_L_LIST_BOT 1012.0f
+#define BC_L_ROW_H      80.0f
+#define BC_L_ROW_GAP     8.0f
+#define BC_L_DET_X     760.0f
+#define BC_L_PV_W      960.0f   // previa 16:9 no painel direito
+#define BC_L_PV_H      540.0f
+
 static int    bcCatSel;      // 0 = Todos, 1 = Favoritos, 2 = Recem assistidos, 3 = Jogos de hoje, 4.. = cats[k]
-static int    bcZona = 1;    // 0 = sidebar, 1 = grade/jogos, 2 = botoes topo, 3 = filtro esportes
+static int    bcZona = 1;    // 0 = sidebar, 1 = grade/jogos, 2 = botoes topo, 3 = filtro esportes, 4 = chip de categoria (Lista)
 static int    bcGridFoco;
+static int    bcListaCatAberto; // #461 item 4: seletor de categorias do Lista aberto
+static int    bcListaCatFoco;   // posicao da categoria em foco no seletor
 static int    bcJogoSel;
 static int    bcJogoAberto = -1;
 static int    bcJogoChipSel = -1;
@@ -93,11 +111,34 @@ static int    bcTopoFoco;    // 0 = Buscar, 1 = Atualizar
 static float  bcRolCat, bcVelCat;
 static float  bcRolGrid, bcVelGrid;
 static float  bcRolJogos, bcVelJogos;
+static float  bcRolLista, bcVelLista;   // modo Lista: rolagem da lista de canais
 static Uint32 bcOkDesde;
 static int    bcOkLongo;
 
 static int bcGradeAtiva(void) {
   return aberta && !overlay && !gRetrato();
+}
+
+// MODO DE VISUALIZACAO (Ajustes > TV ao vivo): 1 = Lista (lista de canais +
+// painel do canal em foco), 0 = Grade (cards, o de sempre).
+static int bcAltLista(void) { return ajustes_ltv_alt() == 1; }
+
+// Retangulo 16:9 da previa no painel direito do modo Lista.
+static void bcListaPvRect(GfxRect *r) {
+  float detW = BC_MAIN_X + BC_MAIN_W - BC_L_DET_X;
+  r->x = BC_L_DET_X + (detW - BC_L_PV_W) * 0.5f;
+  r->y = BC_L_CHIP_Y;
+  r->w = BC_L_PV_W;
+  r->h = BC_L_PV_H;
+}
+// Chamado por guia_preview_rect(): no modo Lista o "mini no guia" do player
+// vai para o painel direito (previa sob demanda, ligada so no OK).
+static int bcAltListaPreviewRect(float *x, float *y, float *w, float *h) {
+  GfxRect r;
+  if (!bcAltLista() || !bcGradeAtiva()) return 0;
+  bcListaPvRect(&r);
+  *x = r.x; *y = r.y; *w = r.w; *h = r.h;
+  return 1;
 }
 
 // Programacao real enviada pelo servidor BestCine no campo description
@@ -506,6 +547,17 @@ static void bcSelecionarPos(int pos) {
   if (pos < 0) pos = 0;
   bcSelecionarCat(bcCatNaPos(pos));
 }
+// Modo Lista: avanca/recua a categoria pela barra, PULANDO "Jogos de hoje"
+// (a lista simples e so de canais). Da a volta nas pontas.
+static void bcListaTrocarCat(int pos, int dir) {
+  int tot = bcTotalCats();
+  for (int passos = 0; passos < tot; passos++) {
+    pos += dir;
+    if (pos < 0) pos = tot - 1;
+    else if (pos >= tot) pos = 0;
+    if (bcCatNaPos(pos) != BC_CAT_JOGOS) { bcSelecionarPos(pos); return; }
+  }
+}
 // AO ABRIR A TV AO VIVO: a categoria que o perfil pos em primeiro. So quando a
 // primeira muda (primeira abertura, ou a pessoa trocou nos Ajustes): no resto
 // do tempo a ultima categoria escolhida continua, como sempre foi.
@@ -524,6 +576,9 @@ static void bcAlternarFavoritoAtual(void) {
   glem_aviso_curto(c->fav ? "\xe2\x98\x85 Adicionado aos Favoritos" : "Removido dos Favoritos");
   bcAjustarFoco();
 }
+
+// #461: o modo Grade<->Lista agora so troca em Ajustes > TV ao vivo (o botao
+// "Modo" saiu das telas da TV ao vivo). bcAlternarModo foi removido.
 
 static int bcAreaDireitaTemItens(void) {
   return bcCatSel == BC_CAT_JOGOS ? (bcJogosVisiveisN() > 0) : (bcListaN() > 0);
@@ -578,12 +633,12 @@ static void bcPonteiroCatAtivar(int i, int b) {
 static void bcPonteiroTopoFocar(int i, int b) {
   (void)b;
   bcZona = 2;
-  bcTopoFoco = i ? 1 : 0;
+  bcTopoFoco = i < 0 ? 0 : (i > 1 ? 1 : i);
 }
 static void bcPonteiroTopoAtivar(int i, int b) {
   (void)b;
   bcZona = 2;
-  bcTopoFoco = i ? 1 : 0;
+  bcTopoFoco = i < 0 ? 0 : (i > 1 ? 1 : i);
   if (bcTopoFoco == 0) buscaAbrir();
   else if (bcCatSel == BC_CAT_JOGOS) {
     bcJogosIniciar(1);
@@ -660,10 +715,13 @@ static void bcPonteiroCardAtivar(int i, int b) {
 static void bcGradeAbrir(void) {
   bcOkDesde = 0;
   bcOkLongo = 0;
+  bcListaCatAberto = 0;   // #461 item 4: nunca reabrir o seletor preso
   bcJogosIniciar(0);
   bcJogosSincronizar();
+  if (bcAltLista() && bcCatSel == BC_CAT_JOGOS) bcSelecionarCat(BC_CAT_TODOS);
   bcAjustarFoco();
-  bcZona = bcAreaDireitaTemItens() ? 1 : 0;
+  if (bcAltLista()) bcZona = 1;
+  else bcZona = bcAreaDireitaTemItens() ? 1 : 0;
 }
 
 static float bcJogosYDe(int visIdx) {
@@ -684,6 +742,20 @@ static void bcGradeAtualizar(float dt, Uint32 agora) {
   if (bcOkDesde && !bcOkLongo && segurar_venceu(agora, bcOkDesde, "guia-bc")) {
     bcOkLongo = 1;
     if (bcZona == 1 && bcCatSel != BC_CAT_JOGOS) bcAlternarFavoritoAtual();
+  }
+
+  if (bcAltLista()) {
+    int nn = bcListaN();
+    float areaH = BC_L_LIST_BOT - BC_L_LIST_TOP;
+    float passo = BC_L_ROW_H + BC_L_ROW_GAP;
+    float totalH = (float)nn * passo;
+    float alvo = (float)bcGridFoco * passo - areaH * 0.40f + BC_L_ROW_H * 0.5f;
+    float maxR = totalH - areaH;
+    if (maxR < 0.0f) maxR = 0.0f;
+    if (alvo < 0.0f) alvo = 0.0f;
+    if (alvo > maxR) alvo = maxR;
+    bcRolLista = anim_mola2(&bcVelLista, bcRolLista, alvo, dt, NV_MOLA_SCROLL);
+    return;
   }
 
   // Rolagem suave da sidebar de categorias
@@ -737,7 +809,24 @@ static int bcGradeEvento(const SDL_Event *e) {
     SDL_Keycode k = e->key.keysym.sym;
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
       if (bcOkDesde && !bcOkLongo) {
-        if (bcZona == 1) {
+        if (bcAltLista()) {
+          if (bcZona == 2) {
+            if (bcTopoFoco == 0) buscaAbrir();
+            else { guia_recarregar(0); glem_aviso_curto("Atualizando canais BestCine…"); }
+          } else if (bcZona == 4) {   // #461 item 4: OK no chip abre o seletor de categorias
+            bcListaCatAberto = 1;
+            bcListaCatFoco = bcPosDaCat(bcCatSel);
+          } else {
+            GCanal *c = bcListaCanal(bcGridFoco);
+            if (c) {
+              if (!strcmp(c->id, player_id_canal()) &&
+                  (player_mini_no_guia_ativo() || player_aberto()))
+                pedirCanal(c);     // 2o OK no canal que ja esta na previa -> tela cheia
+              else
+                previewPedir(c);   // 1o OK (ou troca de canal) -> carrega na previa (1 conexao)
+            }
+          }
+        } else if (bcZona == 1) {
           if (bcCatSel == BC_CAT_JOGOS) {
             int vn = bcJogosVisiveisN();
             if (bcJogoSel >= 0 && bcJogoSel < vn) {
@@ -779,6 +868,27 @@ static int bcGradeEvento(const SDL_Event *e) {
   if (e->type != SDL_KEYDOWN) return 1;
 
   SDL_Keycode k = e->key.keysym.sym;
+  // #461 item 4: SELETOR DE CATEGORIAS aberto (OK no chip < > do Lista) captura
+  // tudo: setas navegam, OK seleciona e fecha, Voltar fecha sem trocar.
+  if (bcListaCatAberto) {
+    int tot = bcTotalCats();
+    if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+        k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK) {
+      bcListaCatAberto = 0;
+    } else if (k == SDLK_UP) {
+      if (bcListaCatFoco > 0) bcListaCatFoco--;
+    } else if (k == SDLK_DOWN) {
+      if (bcListaCatFoco + 1 < tot) bcListaCatFoco++;
+    } else if (k == SDLK_PAGEUP) {
+      bcListaCatFoco -= 8; if (bcListaCatFoco < 0) bcListaCatFoco = 0;
+    } else if (k == SDLK_PAGEDOWN) {
+      bcListaCatFoco += 8; if (bcListaCatFoco >= tot) bcListaCatFoco = tot > 0 ? tot - 1 : 0;
+    } else if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !e->key.repeat) {
+      bcSelecionarPos(bcListaCatFoco);
+      bcListaCatAberto = 0; bcZona = 1;   // escolheu: foco volta pra lista
+    }
+    return 1;
+  }
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
       k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK) {
     bcOkDesde = 0; bcOkLongo = 0;
@@ -801,6 +911,34 @@ static int bcGradeEvento(const SDL_Event *e) {
   }
 
   bcAjustarFoco();
+  if (bcAltLista()) {
+    if (bcZona == 2) {
+      if (k == SDLK_LEFT) { if (bcTopoFoco > 0) bcTopoFoco--; else bcZona = 1; }
+      else if (k == SDLK_RIGHT) { if (bcTopoFoco < 1) bcTopoFoco++; }
+      else if (k == SDLK_UP && ajustes_menu_topo()) querSair = 1;   // #461: CIMA cede foco a barra do topo (fixo ou recolhido)
+      else if (k == SDLK_DOWN) bcZona = 4;   // #461 item 4: desce dos botoes para o chip de categoria
+      return 1;
+    }
+    if (bcZona == 4) {   // #461 item 4: foco no chip < categoria > (entre os botoes e a lista)
+      int pos = bcPosDaCat(bcCatSel);
+      if (k == SDLK_LEFT) bcListaTrocarCat(pos, -1);         // mantem: setas trocam categoria
+      else if (k == SDLK_RIGHT) bcListaTrocarCat(pos, +1);
+      else if (k == SDLK_UP) { bcZona = 2; bcTopoFoco = 0; }   // sobe aos botoes do topo
+      else if (k == SDLK_DOWN) bcZona = 1;                     // desce para a lista
+      return 1;   // OK (abrir o seletor) e tratado no KEYUP
+    }
+    {
+      int n = bcListaN();
+      int pos = bcPosDaCat(bcCatSel);
+      if (k == SDLK_LEFT) bcListaTrocarCat(pos, -1);
+      else if (k == SDLK_RIGHT) bcListaTrocarCat(pos, +1);
+      else if (k == SDLK_UP) { if (bcGridFoco > 0) bcGridFoco--; else bcZona = 4; }   // #461 item 4: topo da lista -> chip
+      else if (k == SDLK_DOWN) { if (bcGridFoco + 1 < n) bcGridFoco++; }
+      else if (k == SDLK_PAGEUP) { bcGridFoco -= 8; if (bcGridFoco < 0) bcGridFoco = 0; }
+      else if (k == SDLK_PAGEDOWN) { bcGridFoco += 8; if (bcGridFoco >= n) bcGridFoco = n > 0 ? n - 1 : 0; }
+    }
+    return 1;
+  }
   if (bcZona == 0) {
     int tot = bcTotalCats();
     int pos = bcPosDaCat(bcCatSel);
@@ -822,6 +960,8 @@ static int bcGradeEvento(const SDL_Event *e) {
       else bcZona = 0;
     } else if (k == SDLK_RIGHT) {
       if (bcTopoFoco < 1) bcTopoFoco++;
+    } else if (k == SDLK_UP && ajustes_menu_topo()) {
+      querSair = 1;   // #461: CIMA cede foco a barra do topo (fixo reserva; recolhido abre overlay)
     } else if (k == SDLK_DOWN) {
       if (bcCatSel == BC_CAT_JOGOS && bcJogosSportChips(NULL, NULL) > 0) {
         bcZona = 3;
@@ -1162,7 +1302,270 @@ static void bcDesenharJogos(float a) {
   gfx_sem_recorte();
 }
 
+// Botoes do topo (Buscar / Atualizar), identicos nos dois modos.
+// `dir` e a borda DIREITA onde os botoes se alinham: no Grade e o fim do grid
+// (BC_MAIN_X+BC_MAIN_W); no Lista, o fim do quadro de preview (#461).
+static void bcTopoBotoes(float a, float dir) {
+  // #461: so dois botoes (Buscar, Atualizar), alinhados a DIREITA encostando no
+  // fim do quadro de preview (dir). O botao "Modo" saiu — a troca de modo mora
+  // so em Ajustes > TV ao vivo.
+  GfxRect b2 = { dir - 188.0f, BC_TOP_Y + 10.0f, 188.0f, 52.0f };           // Atualizar: fim do preview
+  GfxRect b1 = { b2.x - 16.0f - 170.0f, BC_TOP_Y + 10.0f, 170.0f, 52.0f };  // Buscar, a esquerda
+  int f1 = (bcZona == 2 && bcTopoFoco == 0);
+  int f2 = (bcZona == 2 && bcTopoFoco == 1);
+  if (a > 0.99f) {
+    ponteiro_alvo_faixa(b1.x, b1.y, b1.w, b1.h, 0.0f, NV_TELA_H,
+                        bcPonteiroTopoFocar, bcPonteiroTopoAtivar, 0, 0);
+    ponteiro_alvo_faixa(b2.x, b2.y, b2.w, b2.h, 0.0f, NV_TELA_H,
+                        bcPonteiroTopoFocar, bcPonteiroTopoAtivar, 1, 0);
+  }
+  gfx_cor(b1, 14.0f / b1.h, f1 ? 0.118f : 0.082f, f1 ? 0.420f : 0.106f, f1 ? 1.0f : 0.165f, a);
+  gfx_anel(b1, 14.0f / b1.h, f1 ? 2.5f : 1.2f, 1.0f, 1.0f, 1.0f, (f1 ? 0.90f : 0.12f) * a);
+  gfx_icone((GfxRect){ b1.x + 20.0f, b1.y + 14.0f, 24.0f, 24.0f }, "aj_search", 0.95f, 0.96f, 1.0f, a);
+  { TxtLinha l = txt_linha(TXT_CAPTION, "Buscar", 245, 247, 250, 255);
+    txt_desenhar_alpha(l, b1.x + 54.0f, b1.y + (b1.h - (float)l.h) * 0.5f, a); }
+  gfx_cor(b2, 14.0f / b2.h, f2 ? 0.118f : 0.082f, f2 ? 0.420f : 0.106f, f2 ? 1.0f : 0.165f, a);
+  gfx_anel(b2, 14.0f / b2.h, f2 ? 2.5f : 1.2f, 1.0f, 1.0f, 1.0f, (f2 ? 0.90f : 0.12f) * a);
+  gfx_icone((GfxRect){ b2.x + 20.0f, b2.y + 14.0f, 24.0f, 24.0f }, "aj_rotate-cw", 0.95f, 0.96f, 1.0f, a);
+  { TxtLinha l = txt_linha(TXT_CAPTION, "Atualizar", 245, 247, 250, 255);
+    txt_desenhar_alpha(l, b2.x + 54.0f, b2.y + (b2.h - (float)l.h) * 0.5f, a); }
+}
+
+// Titulo do programa "agora" do canal (EPG XMLTV ou grade do servidor BestCine).
+// Pode devolver buf (preenchido) ou um ponteiro para a descricao do canal.
+static const char *bcProgAgora(GCanal *c, time_t agoraT, char *buf, size_t cap) {
+  int epgIdx;
+  EpgProg ep;
+  const char *descBc;
+  if (!c) return "";
+  epgIdx = epgDo(c);
+  if (epgIdx >= 0 && epg_agora(epgIdx, agoraT - fusoDe(c), &ep) && ep.titulo && ep.titulo[0])
+    return ep.titulo;
+  descBc = bcDescProgramacao(c);
+  if (descBc) {
+    char hi[12], hf[12];
+    float pr;
+    if (bcExtrairEpgBarra(descBc, agoraT, buf, cap, hi, sizeof hi, hf, sizeof hf, &pr))
+      return buf;
+    { const char *nl = strpbrk(descBc, "\r\n");
+      if (nl) { size_t k = (size_t)(nl - descBc); if (k >= cap) k = cap - 1; memcpy(buf, descBc, k); buf[k] = 0; return buf; } }
+    return descBc;
+  }
+  return (c->cat >= 0 && c->cat < nCats) ? cats[c->cat].nome : "Ao vivo";
+}
+
+// MODO LISTA: lista de canais a esquerda (com seletor de categoria no topo) +
+// painel do canal a direita (previa de video sob demanda — OK carrega, OK de
+// novo abre em tela cheia).
+static void bcListaDesenhar(float a, Uint32 agora) {
+  time_t agoraT = time(NULL);
+  int n;
+  GCanal *sel;
+
+  bcJogosSincronizar();
+  if (bcCatSel == BC_CAT_JOGOS) bcSelecionarCat(BC_CAT_TODOS);
+  bcAjustarFoco();
+  n = bcListaN();
+
+  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0.035f, 0.047f, 0.078f, 1.0f);
+
+  // Cabecalho
+  {
+    TxtLinha tit = txt_linha(TXT_ILHA_TITULO, "TV ao Vivo", 245, 247, 250, 255);
+    char sub[64];
+    TxtLinha st;
+    txt_desenhar_alpha(tit, BC_L_LIST_X, BC_TOP_Y + 2.0f, a);
+    if (estado == G_BAIXANDO && nCanais == 0) snprintf(sub, sizeof sub, "Carregando canais…");
+    else snprintf(sub, sizeof sub, "%d canais", nCanais);
+    st = txt_linha(TXT_CAPTION, sub, 148, 163, 184, 255);
+    txt_desenhar_alpha(st, BC_L_LIST_X, BC_TOP_Y + 46.0f, a);
+  }
+  bcTopoBotoes(a, BC_L_DET_X + BC_L_PV_W);   // #461: alinhado ao fim do quadro de preview
+
+  // Chip de categoria (seletor horizontal com setas)
+  {
+    GfxRect chip = { BC_L_LIST_X, BC_L_CHIP_Y, BC_L_LIST_W, BC_L_CHIP_H };
+    TxtLinha nome, ae, ad;
+    char cab[80];
+    gfx_cor(chip, 12.0f / chip.h, 0.075f, 0.098f, 0.153f, 0.96f * a);
+    if (bcZona == 4)   // #461 item 4: chip em foco (azul) — OK abre o seletor de categorias
+      gfx_anel(chip, 12.0f / chip.h, 2.5f, 0.231f, 0.510f, 0.965f, 0.95f * a);
+    else
+      gfx_anel(chip, 12.0f / chip.h, 1.2f, 1.0f, 1.0f, 1.0f, 0.12f * a);
+    ae = txt_linha(TXT_HEADLINE, "\xe2\x97\x80", 150, 170, 205, 255);
+    ad = txt_linha(TXT_HEADLINE, "\xe2\x96\xb6", 150, 170, 205, 255);
+    txt_desenhar_alpha(ae, chip.x + 20.0f, chip.y + (chip.h - (float)ae.h) * 0.5f, a);
+    txt_desenhar_alpha(ad, chip.x + chip.w - 20.0f - (float)ad.w, chip.y + (chip.h - (float)ad.h) * 0.5f, a);
+    snprintf(cab, sizeof cab, "%s  (%d)", bcCatNome(bcCatSel), bcCatContagem(bcCatSel));
+    nome = txt_linha_corta(TXT_HEADLINE, cab, 245, 247, 252, 255, chip.w - 120.0f);
+    txt_desenhar_alpha(nome, chip.x + (chip.w - (float)nome.w) * 0.5f, chip.y + (chip.h - (float)nome.h) * 0.5f, a);
+  }
+
+  // Lista de canais
+  gfx_recorte(BC_L_LIST_X - 8.0f, BC_L_LIST_TOP - 8.0f, BC_L_LIST_W + 16.0f, (BC_L_LIST_BOT - BC_L_LIST_TOP) + 16.0f);
+  if (n == 0) {
+    const char *msg = (estado == G_BAIXANDO) ? "Carregando canais BestCine…"
+      : (bcCatSel == BC_CAT_FAV) ? "Nenhum canal favorito ainda."
+      : (bcCatSel == BC_CAT_REC) ? "Nenhum canal assistido recentemente."
+      : "Nenhum canal nesta categoria.";
+    TxtLinha l = txt_linha_corta(TXT_BODY, msg, 160, 174, 192, 255, BC_L_LIST_W - 40.0f);
+    txt_desenhar_alpha(l, BC_L_LIST_X + 18.0f, BC_L_LIST_TOP + 36.0f, a);
+  } else {
+    float passo = BC_L_ROW_H + BC_L_ROW_GAP;
+    for (int i = 0; i < n; i++) {
+      float y = BC_L_LIST_TOP + (float)i * passo - bcRolLista;
+      GfxRect r = { BC_L_LIST_X, y, BC_L_LIST_W, BC_L_ROW_H };
+      GCanal *c = bcListaCanal(i);
+      int foc = (bcZona == 1 && i == bcGridFoco);
+      char buf[180];
+      const char *prog;
+      if (!c) continue;
+      if (y + BC_L_ROW_H < BC_L_LIST_TOP - 10.0f) continue;
+      if (y > BC_L_LIST_BOT + 10.0f) break;
+      if (a > 0.99f)
+        ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, BC_L_LIST_TOP, BC_L_LIST_BOT,
+                            bcPonteiroCardFocar, bcPonteiroCardAtivar, i, 0);
+      if (foc) {
+        gfx_cor(r, 12.0f / r.h, 0.118f, 0.420f, 1.0f, 0.90f * a);
+        gfx_anel(r, 12.0f / r.h, 2.5f, 1.0f, 1.0f, 1.0f, 0.90f * a);
+      } else {
+        gfx_cor(r, 12.0f / r.h, 1.0f, 1.0f, 1.0f, 0.03f * a);
+      }
+      guia_logo_desenhar(logoDe(c), c->nome,
+                         (GfxRect){ r.x + 14.0f, r.y + 12.0f, 84.0f, BC_L_ROW_H - 24.0f },
+                         84.0f, BC_L_ROW_H - 24.0f, 0.5f, a);
+      {
+        TxtLinha nm = txt_linha_corta(TXT_BODY, c->nome,
+                                      foc ? 255 : 236, foc ? 255 : 241, foc ? 255 : 248, 255, r.w - 150.0f);
+        txt_desenhar_alpha(nm, r.x + 112.0f, r.y + 14.0f, a);
+      }
+      prog = bcProgAgora(c, agoraT, buf, sizeof buf);
+      if (prog && prog[0]) {
+        TxtLinha pr = txt_linha_corta(TXT_MINI, prog, foc ? 210 : 165, foc ? 222 : 180, foc ? 240 : 202, 255, r.w - 150.0f);
+        txt_desenhar_alpha(pr, r.x + 112.0f, r.y + 44.0f, a);
+      }
+      if (c->fav) {
+        TxtLinha stf = txt_linha(TXT_CAPTION, "\xe2\x98\x85", 250, 204, 21, 255);
+        txt_desenhar_alpha(stf, r.x + r.w - 30.0f, r.y + 14.0f, a);
+      }
+    }
+  }
+  gfx_sem_recorte();
+
+  // Painel do canal (direita): o VIDEO da previa quando ha sessao "mini no
+  // guia" (OK carregou o canal), senao o logo do canal. O painel reflete o
+  // canal DA PREVIA se houver sessao; senao, o canal em foco na lista (o que
+  // o OK vai carregar). Navegar a lista nao abre stream — so o OK abre.
+  {
+    GfxRect pv;
+    GCanal *pvc = (player_mini_no_guia_ativo() && previewId[0]) ? canalPorId(previewId) : NULL;
+    int temVideo;
+    float raio;
+    bcListaPvRect(&pv);
+    raio = 16.0f / pv.h;
+    sel = pvc ? pvc : ((n > 0) ? bcListaCanal(bcGridFoco) : NULL);
+    temVideo = (pvc && sel == pvc &&
+                !player_janela_animando(NULL, NULL, NULL, NULL) &&
+                video_pronto() && !player_carregando());
+    if (temVideo) {
+      gfx_furo_raio(pv, raio);   // abre o buraco: o video (plano nativo) aparece atras do GL
+      guia_selo_ao_vivo(pv.x + 24.0f, pv.y + pv.h - 56.0f, a);
+    } else {
+      gfx_cor(pv, raio, 0.043f, 0.063f, 0.106f, 0.92f * a);
+      gfx_anel(pv, raio, 1.2f, 1.0f, 1.0f, 1.0f, 0.10f * a);
+      if (sel)
+        guia_logo_desenhar(logoDe(sel), sel->nome,
+                           (GfxRect){ pv.x + pv.w * 0.5f - 200.0f, pv.y + pv.h * 0.5f - 110.0f, 400.0f, 220.0f },
+                           400.0f, 200.0f, 1.0f, a);
+      if (pvc && sel == pvc) {   // pediu a previa, mas o quadro ainda nao chegou
+        TxtLinha ld = txt_linha(TXT_CAPTION, "Carregando canal\xe2\x80\xa6", 190, 202, 222, 255);
+        txt_desenhar_alpha(ld, pv.x + 24.0f, pv.y + pv.h - 48.0f, a);
+      }
+    }
+    if (sel) {
+      char buf[180];
+      const char *prog;
+      float ty = pv.y + pv.h + 22.0f;
+      TxtLinha nm = txt_linha_corta(TXT_ILHA_TITULO, sel->nome, 245, 247, 252, 255, pv.w);
+      txt_desenhar_alpha(nm, pv.x, ty, a);
+      prog = bcProgAgora(sel, agoraT, buf, sizeof buf);
+      if (prog && prog[0]) {
+        TxtLinha pr = txt_linha_corta(TXT_BODY, prog, 170, 186, 210, 255, pv.w);
+        txt_desenhar_alpha(pr, pv.x, ty + 46.0f, a);
+      }
+      {
+        const char *d = temVideo
+          ? "OK Tela cheia  \xc2\xb7  Segurar OK \xe2\x98\x85 Favoritar"
+          : "OK Ver aqui  \xc2\xb7  OK de novo: tela cheia";
+        TxtLinha dic = txt_linha(TXT_CAPTION, d, 148, 163, 184, 255);
+        txt_desenhar_alpha(dic, pv.x, ty + 96.0f, a);
+      }
+    } else {
+      TxtLinha l = txt_linha(TXT_BODY, "Selecione um canal e pressione OK.", 160, 174, 192, 255);
+      txt_desenhar_alpha(l, pv.x, pv.y + pv.h + 22.0f, a);
+    }
+  }
+
+  // Rodape contextual
+  {
+    const char *dicaStr = bcListaCatAberto
+      ? "\xe2\x96\xb2\xe2\x96\xbc Categoria  \xc2\xb7  OK Selecionar  \xc2\xb7  Voltar Fechar"
+      : (bcZona == 4)
+      ? "\xe2\x97\x80\xe2\x96\xb6 Troca categoria  \xc2\xb7  OK Abrir lista de categorias  \xc2\xb7  \xe2\x96\xb2 Bot\xc3\xb5" "es  \xc2\xb7  \xe2\x96\xbc Lista"
+      : (bcZona == 2)
+      ? "\xe2\x97\x80\xe2\x96\xb6 Entre os bot\xc3\xb5" "es  \xc2\xb7  OK Acionar  \xc2\xb7  \xe2\x96\xbc Voltar \xc3\xa0 lista  \xc2\xb7  Voltar Sair"
+      : "OK Ver no painel  \xc2\xb7  OK de novo Tela cheia  \xc2\xb7  Segurar OK \xe2\x98\x85 Favorito  \xc2\xb7  \xe2\x97\x80\xe2\x96\xb6 Categorias  \xc2\xb7  \xe2\x96\xb2 Buscar / Atualizar  \xc2\xb7  Voltar Sair";
+    TxtLinha dica = txt_linha(TXT_MINI, dicaStr, 148, 163, 184, 255);
+    txt_desenhar_alpha(dica, BC_L_LIST_X, 1028.0f, 0.88f * a);
+  }
+
+  // #461 item 4: SELETOR DE CATEGORIAS (aberto pelo OK no chip). Painel sobre a
+  // lista com todas as categorias; navegar + OK escolhe. A previa a direita
+  // segue visivel e tocando.
+  if (bcListaCatAberto) {
+    int tot = bcTotalCats();
+    float rowH = 54.0f, gap = 6.0f, passo = rowH + gap;
+    float topo = BC_L_CHIP_Y + BC_L_CHIP_H + 6.0f;
+    GfxRect pan = { BC_L_LIST_X, topo, BC_L_LIST_W, BC_L_LIST_BOT - topo };
+    TxtLinha cab = txt_linha(TXT_CAPTION, "Escolha a categoria", 190, 202, 222, 255);
+    float rol, alvo, maxR, area = pan.h - 52.0f;
+    gfx_cor(pan, 14.0f / pan.h, 0.055f, 0.075f, 0.118f, 0.985f * a);
+    gfx_anel(pan, 14.0f / pan.h, 2.0f, 0.231f, 0.510f, 0.965f, 0.70f * a);
+    txt_desenhar_alpha(cab, pan.x + 20.0f, pan.y + 14.0f, a);
+    alvo = (float)bcListaCatFoco * passo - area * 0.42f + rowH * 0.5f;
+    maxR = (float)tot * passo - area; if (maxR < 0.0f) maxR = 0.0f;
+    if (alvo < 0.0f) alvo = 0.0f;
+    if (alvo > maxR) alvo = maxR;
+    rol = alvo;
+    gfx_recorte(pan.x - 6.0f, pan.y + 46.0f, pan.w + 12.0f, area);
+    for (int p = 0; p < tot; p++) {
+      int cat = bcCatNaPos(p);
+      float y = pan.y + 52.0f + (float)p * passo - rol;
+      GfxRect r = { pan.x + 12.0f, y, pan.w - 24.0f, rowH };
+      int foc = (p == bcListaCatFoco);
+      char buf[96];
+      TxtLinha l;
+      if (y + rowH < pan.y + 46.0f) continue;
+      if (y > pan.y + pan.h) break;
+      if (foc) {
+        gfx_cor(r, 12.0f / r.h, 0.118f, 0.420f, 1.0f, 0.90f * a);
+        gfx_anel(r, 12.0f / r.h, 2.0f, 1.0f, 1.0f, 1.0f, 0.90f * a);
+      } else {
+        gfx_cor(r, 12.0f / r.h, 1.0f, 1.0f, 1.0f, 0.04f * a);
+      }
+      snprintf(buf, sizeof buf, "%s  (%d)", bcCatNome(cat), bcCatContagem(cat));
+      l = txt_linha_corta(TXT_BODY, buf, foc ? 255 : 236, foc ? 255 : 241, foc ? 255 : 248, 255, r.w - 32.0f);
+      txt_desenhar_alpha(l, r.x + 18.0f, r.y + (r.h - (float)l.h) * 0.5f, a);
+    }
+    gfx_sem_recorte();
+  }
+
+  (void)agora;
+  buscaDesenhar(agora);
+}
+
 static void bcGradeDesenhar(float a, Uint32 agora) {
+  if (bcAltLista()) { bcListaDesenhar(a, agora); return; }
   time_t agoraT = time(NULL);
   int tot = bcTotalCats();
   int n = bcListaN();
@@ -1185,7 +1588,7 @@ static void bcGradeDesenhar(float a, Uint32 agora) {
       TxtLinha tit = txt_linha(TXT_HEADLINE, "TV ao Vivo", 244, 246, 250, 255);
       char sub[64];
       TxtLinha st;
-      float gap = 2.0f, blocoH, titY, subY;
+      float gap = 2.0f, blocoH, titY, subY;   // v1.1.33: centraliza o bloco titulo+subtitulo
       if (estado == G_BAIXANDO && nCanais == 0) snprintf(sub, sizeof sub, "Carregando canais…");
       else snprintf(sub, sizeof sub, "%d canais", nCanais);
       st = txt_linha(TXT_MINI, sub, 148, 163, 184, 255);
@@ -1276,32 +1679,8 @@ static void bcGradeDesenhar(float a, Uint32 agora) {
     st = txt_linha(TXT_CAPTION, sub, 148, 163, 184, 255);
     txt_desenhar_alpha(st, BC_MAIN_X, BC_TOP_Y + 46.0f, a);
 
-    // Botoes Buscar e Atualizar no canto superior direito
-    {
-      float bx2 = BC_MAIN_X + BC_MAIN_W - 188.0f;
-      float bx1 = bx2 - 196.0f;
-      GfxRect b1 = { bx1, BC_TOP_Y + 10.0f, 180.0f, 52.0f };
-      GfxRect b2 = { bx2, BC_TOP_Y + 10.0f, 188.0f, 52.0f };
-      int f1 = (bcZona == 2 && bcTopoFoco == 0);
-      int f2 = (bcZona == 2 && bcTopoFoco == 1);
-      if (a > 0.99f) {
-        ponteiro_alvo_faixa(b1.x, b1.y, b1.w, b1.h, 0.0f, NV_TELA_H,
-                            bcPonteiroTopoFocar, bcPonteiroTopoAtivar, 0, 0);
-        ponteiro_alvo_faixa(b2.x, b2.y, b2.w, b2.h, 0.0f, NV_TELA_H,
-                            bcPonteiroTopoFocar, bcPonteiroTopoAtivar, 1, 0);
-      }
-      gfx_cor(b1, 14.0f / b1.h, f1 ? 0.118f : 0.082f, f1 ? 0.420f : 0.106f, f1 ? 1.0f : 0.165f, a);
-      gfx_anel(b1, 14.0f / b1.h, f1 ? 2.5f : 1.2f, 1.0f, 1.0f, 1.0f, (f1 ? 0.90f : 0.12f) * a);
-      gfx_icone((GfxRect){ b1.x + 20.0f, b1.y + 14.0f, 24.0f, 24.0f }, "aj_search", 0.95f, 0.96f, 1.0f, a);
-      { TxtLinha l = txt_linha(TXT_CAPTION, "Buscar", 245, 247, 250, 255);
-        txt_desenhar_alpha(l, b1.x + 54.0f, b1.y + (b1.h - (float)l.h) * 0.5f, a); }
-
-      gfx_cor(b2, 14.0f / b2.h, f2 ? 0.118f : 0.082f, f2 ? 0.420f : 0.106f, f2 ? 1.0f : 0.165f, a);
-      gfx_anel(b2, 14.0f / b2.h, f2 ? 2.5f : 1.2f, 1.0f, 1.0f, 1.0f, (f2 ? 0.90f : 0.12f) * a);
-      gfx_icone((GfxRect){ b2.x + 20.0f, b2.y + 14.0f, 24.0f, 24.0f }, "aj_rotate-cw", 0.95f, 0.96f, 1.0f, a);
-      { TxtLinha l = txt_linha(TXT_CAPTION, "Atualizar", 245, 247, 250, 255);
-        txt_desenhar_alpha(l, b2.x + 54.0f, b2.y + (b2.h - (float)l.h) * 0.5f, a); }
-    }
+    // Botoes Buscar / Atualizar no canto superior direito
+    bcTopoBotoes(a, BC_MAIN_X + BC_MAIN_W);
   }
 
   // ---------------- GRADE 5 COLUNAS DE CANAIS OU JOGOS DE HOJE ----------------

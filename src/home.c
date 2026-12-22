@@ -2556,7 +2556,7 @@ static void home_evento_(const SDL_Event *e) {
     if (homevazio_evento(e)) return;
     if (e->type == SDL_KEYDOWN) {
       SDL_Keycode k = e->key.keysym.sym;
-      if (k == SDLK_LEFT || (k == SDLK_UP && ajustes_menu_topo())) { pedidoMenu = 1; return; }
+      if ((k == SDLK_LEFT && !ajustes_menu_topo()) || (k == SDLK_UP && ajustes_menu_topo())) { pedidoMenu = 1; return; }
       if (k == SDLK_UP) { pedidoRelogio = 1; return; }
       if (k == SDLK_DOWN || k == SDLK_RIGHT) return;
     }
@@ -2787,7 +2787,9 @@ static void home_evento_(const SDL_Event *e) {
     // por exemplo) nao tinha como abrir o menu sem antes descer. O carrossel
     // continua acessivel pela direita e pela troca automatica.
     // Por isso a esquerda nunca bate na borda: a coluna 0 e a porta do menu.
-    if (foco.coluna == 0) { pedidoMenu = 1; return; }
+    // #461: com o menu NO TOPO, a esquerda NAO abre a barra (ela mora em cima,
+    // alcancada pela CIMA) — na coluna 0 ela so bate na borda.
+    if (foco.coluna == 0 && !ajustes_menu_topo()) { pedidoMenu = 1; return; }
     if (!focus_mover(&foco, -1, 0) && foco.fileira < MAX_FIL)
       anim_borda_bater(&bordaFil[foco.fileira], -NV_BORDA_AMP);
   }

@@ -761,10 +761,20 @@ typedef enum {
   // ou outra tela do menu (INICIO_DESTINO). Fora da Home, a barra ganha o item
   // "Filmes e series" e perde o da tela escolhida. LOCAL, append-only.
   AJ_INICIO_CONTEUDO,
+  // MODO DA TV AO VIVO: 0 = Grade (cards, atual), 1 = Lista (lista de canais
+  // a esquerda + painel do canal em foco a direita). LOCAL, append-only.
+  AJ_LTV_ALT,
+  // MENU DO TOPO FIXO (#461): so no modo "No topo". 0 = Recolhido (abre ao subir,
+  // o de sempre), 1 = Sempre visivel — a tira fica fixa e RESERVA uma faixa no
+  // alto (ajustes_menu_topo_altura_fixa), como a rail lateral fixa reserva a
+  // largura. LOCAL, append-only.
+  AJ_MENU_TOPO_FIXO,
   AJ_N
 } OpcaoId;
 static const char *V_BC_DNS[] = { "Cloudflare (1.1.1.1)", "Google (8.8.8.8)", "DNS do sistema" };
 static const char *V_INICIO_CONTEUDO[] = { "Filmes e séries", "Guia TV", "Explorar", "Biblioteca", "Agenda" };
+static const char *V_TVAOVIVO_ALT[] = { "Grade (atual)", "Lista de canais" };
+static const char *V_MENU_TOPO_FIXO[] = { "Recolhido", "Sempre visível" };
 static const char *V_BC_STR_TIPO[] = { "Filmes e Séries", "Só Filmes", "Só Séries" };
 static const char *V_PERFIL_IDADE[] = { "Desligado (18+)", "Livre (L)", "Até 10 anos", "Até 12 anos", "Até 14 anos", "Até 16 anos" };
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1930,6 +1940,8 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Ordem das categorias da TV ao vivo"),
   ESC("Favoritos primeiro em Todos", V_LIGA, 2),                   // local: tvAoVivoFavTodosLocal
   ESC("Conteúdo do Início", V_INICIO_CONTEUDO, 5),                 // local: inicioConteudoLocal
+  ESC("Visualização da TV ao vivo", V_TVAOVIVO_ALT, 2),   // local: tvAoVivoAltLocal
+  ESC("Menu do topo fixo", V_MENU_TOPO_FIXO, 2),   // por perfil: menuTopoFixoLocal (#461)
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2288,6 +2300,8 @@ static const char *CHAVE[] = {
   "tvAoVivoOrdemLocal", "-tvAoVivoOrdemEditar",
   "tvAoVivoFavTodosLocal",
   "inicioConteudoLocal",
+  "tvAoVivoAltLocal",
+  "menuTopoFixoLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3251,6 +3265,8 @@ static int ajOpcaoDisponivel(int op) {
                    op == AJ_FONTE_REGEX_MODELO || op == AJ_ENQUETES ||
                    op == AJ_PERFIL_PESQ || op == AJ_PERFIL_EDITAR || op == AJ_PERFIL_INFANTIL ||
                    op == AJ_NUVIO_CONTA || op == AJ_TRAKT || op == AJ_SIMKL || op == AJ_DISCORD || op == AJ_SAIR)) return 0;
+  // So faz sentido com o menu "No topo": fora dele, some da lista.
+  if (op == AJ_MENU_TOPO_FIXO) return ajustes_menu_topo();
   if (op == AJ_AMPLIAR_UI)
     return painel4k() && !telefoneui_ativo();
   if (op == AJ_ARTE_TOM) return valor[AJ_TEMA] == AJ_TEMA_DINAMICA;
@@ -3666,6 +3682,11 @@ int ajustes_rail_moderna(void)        { return lig(AJ_RAIL_MODERNA); }
 // no telefone em retrato (nao cabe).
 int ajustes_menu_topo(void) {
   return valor[AJ_MENU_TOPO] == 1 && ajustes_home_layout() != HOME_LAYOUT_DINAMICA && !ajRetrato();
+}
+// #461: so com o menu NO TOPO. Ligado, a tira fica sempre visivel e reserva uma
+// faixa no alto (ajustes_menu_topo_altura_fixa), em vez de abrir por cima.
+int ajustes_menu_topo_fixo(void) {
+  return ajustes_menu_topo() && valor[AJ_MENU_TOPO_FIXO] == 1;
 }
 int ajustes_abas_estilo(void) { return valor[AJ_ABAS_ESTILO]; }
 void ajustes_definir_abas_estilo(int estilo) {
@@ -4129,6 +4150,11 @@ void ajustes_ltv_ordem(int *ordem) {
   if (ordem) ordemlista_decodificar(valor[AJ_LTV_ORDEM], AJUSTES_LTV_FIXAS, ordem);
 }
 int ajustes_ltv_fav_todos(void) { return lig(AJ_LTV_FAV_TODOS); }
+int  ajustes_ltv_alt(void) { return valor[AJ_LTV_ALT]; }
+void ajustes_ltv_alt_definir(int lista) {
+  int n = lista ? 1 : 0;
+  if (valor[AJ_LTV_ALT] != n) { valor[AJ_LTV_ALT] = n; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); }
+}
 int  ajustes_gpu_efeitos(void) { return valor[AJ_GPU_EFEITOS]; }
 int  ajustes_itens_fileira(void) {
   static const int N[] = { 12, 18, 24 };
@@ -4254,6 +4280,18 @@ float ajustes_raio_poster_px(void)    { return (float)valor[AJ_RAIO_DP] * 2.0f; 
 // rail acrescenta os 144 dela quando esta fixa.
 float ajustes_conteudo_x(void) {
   return ajustes_rail_largura_fixa() + NV_CONTENT_PAD;
+}
+// ESPELHO VERTICAL da rail lateral fixa (#461): com o menu no topo FIXO, a tira
+// mora no alto e o conteudo comeca ABAIXO dela. 0 em qualquer outro caso (topo
+// recolhido, menu na lateral, Dinamica, retrato) — ai o conteudo usa a altura
+// toda, como sempre. A mesma correcao de escala da rail (texto vs camada ampliada).
+float ajustes_menu_topo_altura_fixa(void) {
+  if (!ajustes_menu_topo_fixo()) return 0.0f;
+  return (NV_CHROME_TOP + NV_CHROME_H) * (gfx_escala() != 1.0f ? 1.0f : gfx_escala_txt());
+}
+float ajustes_conteudo_y(void) {
+  float faixa = ajustes_menu_topo_altura_fixa();
+  return faixa > 0.0f ? faixa + NV_CONTENT_PAD : 0.0f;
 }
 // A RAIL FIXA segue a pilula de icones que o menu desenha (menu.c, layouts
 // Moderna e Padrao do Glass UI): o conteudo comeca NV_MENU_RAIL_VAO depois da
