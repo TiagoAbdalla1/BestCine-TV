@@ -450,6 +450,10 @@ void  ajustes_area_conteudo(float padEsq, float padDir, float *x, float *w);
 // respiro), analoga a ajustes_conteudo_x. UNICA fonte desse numero.
 float ajustes_menu_topo_altura_fixa(void);
 float ajustes_conteudo_y(void);
+// #461: recuo pequeno do cabecalho no menu topo FIXO. Recebe o Y base do titulo
+// e devolve quanto descer (titulo e demais itens do cabecalho) para ficar logo
+// abaixo da faixa do avatar; a grade fica parada. 0 em qualquer outro caso.
+float ajustes_recuo_cabecalho(float base_y);
 
 // --- LAYOUT: rotulos e metadados --------------------------------------------
 int   ajustes_rotulos_poster(void);     // posterLabelsEnabled

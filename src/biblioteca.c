@@ -2316,6 +2316,9 @@ static void desenhaLinhaLista(const LstLista *l, float y, float f, float a) {
 static void desenhaCabecalho(void) {
   char caminho[260];
   const char *tit = "Biblioteca";
+  // #461: recuo do cabecalho no menu topo fixo (0 fora dele). Mesmo valor para
+  // o titulo e o selo; a grade de baixo fica parada.
+  float recCab = ajustes_recuo_cabecalho(BIB_TOPO);
   if (temAberta) {
     snprintf(caminho, sizeof caminho, "%s  ›  %s", i18n("Listas"), aberta.titulo);
     tit = caminho;
@@ -2336,7 +2339,7 @@ static void desenhaCabecalho(void) {
     } else {
       TxtLinha t = txt_linha_corta(TXT_TITULO2, tit,
                                    245, 245, 243, 255, hdrW() - 320.0f);
-      txt_desenhar(t, hdrX(), BIB_TOPO);
+      txt_desenhar(t, hdrX(), BIB_TOPO + recCab);
     } }
 
   // Selo de origem, alinhado a direita da area util. Espacado de proposito: no
@@ -2373,7 +2376,7 @@ static void desenhaCabecalho(void) {
     // um logo de 38 ao lado do titulo. O wordmark do Trakt fica, no tamanho em
     // que as letras dele medem o mesmo que as do selo de texto (caixa de 24 ->
     // ~13 px de letra) e na mesma tinta apagada.
-    { float yBase = BIB_TOPO + 81.0f;   // o fim da caixa do resumo
+    { float yBase = BIB_TOPO + 81.0f + recCab;   // o fim da caixa do resumo
       if (!strcmp(f, "TRAKT")) {
         float w = marcaTraktLargura(24.0f);
         if (w > 0.0f) {
@@ -2436,7 +2439,7 @@ static void desenhaResumo(void) {
   { TxtLinha t = txt_linha(TXT_TITULO2, "Hg", 255, 255, 255, 255);
     TxtLinha info = txt_linha_corta(TXT_CAPTION2, txt, 140, 140, 140, 255,
                                     hdrW() - 280.0f);
-    txt_desenhar(info, hdrX(), BIB_TOPO + (float)t.h + 2.0f); }
+    txt_desenhar(info, hdrX(), BIB_TOPO + (float)t.h + 2.0f + ajustes_recuo_cabecalho(BIB_TOPO)); }
 }
 
 // BARRA DE PRESSAO LONGA NO CARTAO, a mesma da Home (home.c: trilho de 4 px

@@ -4312,6 +4312,19 @@ float ajustes_conteudo_y(void) {
   // pilula lateral) aproxima o conteudo da barra sem encostar.
   return faixa > 0.0f ? faixa + 64.0f : 0.0f;
 }
+// #461: recuo PEQUENO do cabecalho nas telas de grade quando o menu esta no topo
+// FIXO. Dado o Y natural do TITULO (base_y), devolve quanto descer para o topo
+// do titulo cair logo ABAIXO da faixa do avatar/relogio (y=32..92) — a grade ja
+// nasce mais abaixo e fica parada, por isso NAO usamos ajustes_conteudo_y aqui
+// (empurraria tudo e cortaria o ultimo card). O MESMO valor se aplica aos outros
+// itens do cabecalho (subtitulo, selo, botoes do topo), para manter o espacamento.
+// 0 fora do topo fixo, ou se o titulo ja nasce abaixo da faixa.
+float ajustes_recuo_cabecalho(float base_y) {
+  float faixa = ajustes_menu_topo_altura_fixa();
+  if (faixa <= 0.0f) return 0.0f;
+  float alvo = faixa + 8.0f;   // topo do titulo logo abaixo da faixa
+  return base_y < alvo ? alvo - base_y : 0.0f;
+}
 // A RAIL FIXA segue a pilula de icones que o menu desenha (menu.c, layouts
 // Moderna e Padrao do Glass UI): o conteudo comeca NV_MENU_RAIL_VAO depois da
 // borda direita dela — sem sobrepor e sem o vao largo da rail antiga de 144.

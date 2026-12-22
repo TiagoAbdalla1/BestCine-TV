@@ -56,6 +56,10 @@ static float explorarDireita(void) {
 #define EX_DIR          1840.0f     // borda direita do conteudo
 #endif
 #define EX_TOPO         232.0f
+// #461: no menu topo FIXO o avatar ocupa a faixa y=32..92. So o CABECALHO
+// (titulo/subtitulo/abas) desce para logo abaixo dela; a grade ja nasce mais
+// baixo e fica parada (nao corta o ultimo card). 0 fora do topo fixo.
+#define EX_RECUO_CAB    ajustes_recuo_cabecalho(54.0f)
 #define EX_DICA_Y       1012.0f
 #define EX_TEX_LARG     220.0f
 #define EX_TRILHA_MAX   12
@@ -739,7 +743,7 @@ static float desenharAbasExplorar(float a) {
   static const char *const rot[2] = { "Gêneros", "Climas" };
   static const int cont[2] = { -1, -1 };
   float w = plrui_seg(rot, cont, 2, abaSelAnim, abaFocoAnim, -1.0f, 0.0f, a);
-  float xSeg = EX_DIR - w, ySeg = 114.0f, xItem = xSeg + 5.0f;
+  float xSeg = EX_DIR - w, ySeg = 114.0f + EX_RECUO_CAB, xItem = xSeg + 5.0f;
   plrui_seg(rot, cont, 2, abaSelAnim, abaFocoAnim, xSeg, ySeg, a);
   for (int i = 0; i < 2; i++) {
     float iw = (float)txt_largura(TXT_ILHA_SEG, i18n(rot[i])) + 40.0f;
@@ -754,11 +758,11 @@ static void desenharTituloLarg(const char *sub, float maxSubW) {
   // Layout Dinamica: o nome da tela esta na pilula da barra (menu.h).
   if (!menu_pilula_titulo()) {
     TxtLinha t = txt_linha(TXT_TITULO2, i18n("Explorar"), 246, 246, 248, 255);
-    txt_desenhar(t, x, 54.0f);
+    txt_desenhar(t, x, 54.0f + EX_RECUO_CAB);
   }
   if (sub && sub[0] && maxSubW > 80.0f) {
     TxtLinha s = txt_linha_corta(TXT_BODY, sub, 180, 184, 198, 255, maxSubW);
-    txt_desenhar(s, x, 128.0f);
+    txt_desenhar(s, x, 128.0f + EX_RECUO_CAB);
   }
 }
 

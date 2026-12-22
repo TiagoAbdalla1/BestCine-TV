@@ -680,6 +680,10 @@ static void ponteiroEvento(int linha, int ini) {
 // Assim a lista sai do tamanho que o dono aprovou em qualquer escala.
 static float P(float px) { return px / agEscala(); }
 static float agTelefonePx(float px) { return px * gfx_escala_ui(); }
+// #461: recuo do cabecalho (titulo + subtitulo) no menu topo FIXO, em px de
+// design (o P()/AG_ESC se cancelam, entao design px == virtual). Baseado no Y do
+// titulo; 0 fora do topo fixo. A grade/painel/arte ficam parados.
+static float agDy(void) { return ajustes_recuo_cabecalho(agColunaUnica() ? 44.0f : 56.0f); }
 
 typedef struct {
   float x0;                     // margem esquerda (rail + 96)
@@ -3167,7 +3171,7 @@ static void desenharNaEscala(Uint32 agora) {
   // ele mora na pilula da barra.
   if (!menu_pilula_titulo())
     txC1(agColunaUnica() ? TXT_TITULO2 : TXT_ILHA_TITULO,
-         agColunaUnica() ? 57 : 40, i18n("Agenda"), AG_INK, L.x0, P(agColunaUnica() ? 44 : 56),
+         agColunaUnica() ? 57 : 40, i18n("Agenda"), AG_INK, L.x0, P((agColunaUnica() ? 44 : 56) + agDy()),
          agColunaUnica() ? agTelefonePx(52) : 40.0f,
          agColunaUnica() ? L.pnW : L.artW, 1.0f);
 
@@ -3175,7 +3179,7 @@ static void desenharNaEscala(Uint32 agora) {
   // a contagem e o aviso de fonte sob o titulo. Ver o relatorio da C1: a grade
   // nao coube dentro da ilha sem refazer a navegacao do mes.
   if (vistaMes) {
-    float x = agX(), xDir = agFim(), yc = P(agColunaUnica() ? agTelefonePx(124) : 110);
+    float x = agX(), xDir = agFim(), yc = P((agColunaUnica() ? agTelefonePx(124) : 110) + agDy());
     char sub[200];
     const char *aviso = avisoFonte();
     int i, comData = 0;

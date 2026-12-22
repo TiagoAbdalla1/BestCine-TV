@@ -81,7 +81,10 @@
 // esta la, o conteudo todo desce o que for preciso para ficar 20 abaixo dela
 // (o mesmo vao de busca.c/buTopoEsq). Sem a pilula, PF_DY e 0 e nada muda.
 static float pfDy(void);
-#define PF_DY             pfDy()
+// #461: no menu topo FIXO o conteudo (avatar grande, numeros, cards) desce junto
+// para o avatar grande nao ficar sob o avatar do chrome (faixa y=32..92). Soma-se
+// ao deslocamento da pilula (um ou outro e 0). Cabe de sobra, nao corta.
+#define PF_DY             (pfDy() + ajustes_recuo_cabecalho(56.0f))
 #define PF_TOPO          (56.0f + PF_DY)
 #define PF_AVATAR        120.0f
 #define PF_NUM_Y        (212.0f + PF_DY)
@@ -606,7 +609,7 @@ void perfil_atualizar(float dt, Uint32 agora) {
 // vazio, sem identidade). 56/800 em y 64, como Agenda e Biblioteca.
 static void tituloPagina(float a) {
   TxtLinha t = txt_linha(TXT_TITULO2, "Perfil e Stats", 245, 245, 243, 255);
-  if (!menu_pilula_titulo()) txt_desenhar_alpha(t, PF_X, 64.0f, a);   // Dinamica: na pilula
+  if (!menu_pilula_titulo()) txt_desenhar_alpha(t, PF_X, 64.0f + ajustes_recuo_cabecalho(64.0f), a);   // Dinamica: na pilula
 }
 
 // AS COLUNAS: numeros em ate cinco, cartoes de baixo em 400 | 1fr | 1fr.

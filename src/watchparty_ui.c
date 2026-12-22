@@ -463,7 +463,11 @@ void wpui_tela_desenhar(Uint32 agora) {
   float x0 = ajustes_rail_largura_fixa() + 72.0f;
   float xDir = NV_TELA_W - 72.0f;
   float larg = xDir - x0;
-  float y = 58.0f;
+  // #461: no menu topo FIXO o cabecalho (titulo a esquerda, botoes a direita)
+  // desce junto para nao ficar sob o avatar/relogio. Tudo flui deste y.
+  // Um respiro extra so no topo fixo deixa a Party mais folgada sob a barra.
+  float recCab = ajustes_recuo_cabecalho(58.0f);
+  float y = 58.0f + recCab + (recCab > 0.0f ? 12.0f : 0.0f);
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
 
