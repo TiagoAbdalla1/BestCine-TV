@@ -89,6 +89,7 @@
 #include "idioma.h"
 #include "video.h"      /* preview do canal focado no canto do guia */
 #include "player.h"     /* o preview e uma sessao "mini no guia" do player */
+#include "menu.h"       /* menu_aberto: a barra do topo come o D-pad do guia */
 #include "lembrete.h"   /* lembrete de programa futuro */
 #include "guialembrete.h"
 #include "streams.h"    /* Stream: url do preview vinda do fio */
@@ -5708,6 +5709,8 @@ void guia_atualizar(float dt, Uint32 agora) {
   buscaAtualizar(dt, agora);
   if (bcGradeAtiva()) { bcGradeAtualizar(dt, agora); return; }
 
+  // O destaque dos botoes do topo com a barra do menu aberta e suprimido no
+  // DESENHO (desenharTopo, via menu_aberto): animTopo segue o foco do guia aqui.
   for (int i = 0; i < G_TOPO_N; i++)
     animTopo[i] = anim_mola(animTopo[i], focoTopo && topoCol == i ? 1.0f : 0.0f,
                             dt, NV_MOLA_FOCO);
@@ -7145,8 +7148,12 @@ static float desenharTopo(float a) {
     if (ajustes_vidro()) gfx_vidro_folha(tr, 0.5f, a);
     else gfx_cor(tr, 0.5f, 0.114f, 0.118f, 0.137f, a); }
 
+  // Barra do topo com o foco (menu_aberto): o guia nao pinta o proprio foco no
+  // botao, senao ficam dois destaques acesos (o chip + a pilula da barra). Gate
+  // no DESENHO, para nao depender do passo de animacao.
+  int barraComFoco = menu_aberto();
   for (i = 0; i < G_TOPO_PRIMARIOS; i++) {
-    float f = animTopo[i];
+    float f = barraComFoco ? 0.0f : animTopo[i];
     int seg = i == G_TOPO_CARTOES || i == G_TOPO_LISTA;
     int sel = i == G_TOPO_PREVIEW ? previewLigado
             : i == G_TOPO_CATEGORIAS ? catAberto != 0
@@ -7840,12 +7847,12 @@ static void desenharBanda(float a, Uint32 agora) {
   gIdNoAr = player_id_canal();
   focoAnelTem = 0;
   for (k = 0; k < n; k++)
-    if (ll[k] == focoLin && cc[k] == focoCol)
+    if (ll[k] == focoLin && cc[k] == focoCol && !menu_aberto())
       plrui_linha_foco((GfxRect){ G_AREA_X - 14.0f, y0 + (float)k * G_B_ROW - 5.0f,
                                   G_AREA_W + 28.0f, G_B_ROW - 2.0f }, 22.0f, a);
   for (passo = 0; passo < 2; passo++) {
     for (k = 0; k < n; k++) {
-      int foc = ll[k] == focoLin && cc[k] == focoCol;
+      int foc = ll[k] == focoLin && cc[k] == focoCol && !menu_aberto();
       GfxRect alvo;
       float y = y0 + (float)k * G_B_ROW;
 #ifdef NV_TOUCH_UI
@@ -8437,7 +8444,7 @@ void guia_desenhar(Uint32 agora) {
         }
         y += G_L_HEAD;
         for (i = 0; i < n; i++, y += G_L_ROW) {
-          int foc = l == focoLin && i == focoCol && !focoTopo;
+          int foc = l == focoLin && i == focoCol && !focoTopo && !menu_aberto();
           GfxRect alvo;
           if (y + G_L_ROW < G_L_TOPO - 8.0f || y > G_L_BASE) continue;
           if (passo == 0 && a > 0.99f)
@@ -8516,7 +8523,7 @@ void guia_desenhar(Uint32 agora) {
 #ifdef NV_TOUCH_UI
           if (telefoneui_ativo()) {
             desenharCardVisivel(linhaItem(l, i), x, y + G_HEAD_H, l, i,
-                               l == focoLin && i == focoCol ? 1.0f : 0.0f, a * dim, agoraT);
+                               l == focoLin && i == focoCol && !menu_aberto() ? 1.0f : 0.0f, a * dim, agoraT);
             continue;
           }
 #endif
@@ -8525,7 +8532,7 @@ void guia_desenhar(Uint32 agora) {
             ponteiro_alvo_faixa(x, y + G_HEAD_H, G_CARD_W, G_CARD_H, G_TOPO - 8.0f, G_L_BASE,
                               ponteiroCanal, NULL, l, i);
           desenharCard(linhaItem(l, i), x, y + G_HEAD_H,
-                       l == focoLin && i == focoCol ? 1.0f : 0.0f,
+                       l == focoLin && i == focoCol && !menu_aberto() ? 1.0f : 0.0f,
                        a * dim, agoraT);
         } }
     }

@@ -1104,7 +1104,7 @@ static void bcDesenharJogos(float a) {
       float cw;
       GfxRect chip;
       int ativo = (sportEsp[ci] == bcSportFiltro);
-      int foc = (bcZona == 3 && bcSportChipFoco == ci);
+      int foc = (bcZona == 3 && bcSportChipFoco == ci) && !menu_aberto();
       if (sportEsp[ci] < 0) snprintf(rot, sizeof rot, "Todos (%d)", sportCnt[ci]);
       else snprintf(rot, sizeof rot, "%s (%d)", bcEsporteNome(sportEsp[ci]), sportCnt[ci]);
       cl = txt_linha_corta(TXT_CAPTION, rot,
@@ -1159,7 +1159,7 @@ static void bcDesenharJogos(float a) {
     const BcJogo *m = absIdx >= 0 ? &bcJogosPub[absIdx] : NULL;
     if (!m) continue;
     int aberto = (j == bcJogoAberto);
-    int focCard = (bcZona == 1 && j == bcJogoSel && (!aberto || bcJogoChipSel < 0));
+    int focCard = (bcZona == 1 && j == bcJogoSel && (!aberto || bcJogoChipSel < 0)) && !menu_aberto();
     float h = aberto ? BC_JOGO_H_ABERTO : BC_JOGO_H_FECHADO;
     float y = listTop + bcJogosYDe(j) - bcRolJogos;
     GfxRect card = { BC_MAIN_X, y, BC_MAIN_W, h };
@@ -1267,7 +1267,7 @@ static void bcDesenharJogos(float a) {
         for (int c = 0; c < nChips; c++) {
           const BcJogoChip *ch = &chips[c];
           GCanal *hit = ch->canal;
-          int focChip = (bcZona == 1 && j == bcJogoSel && bcJogoChipSel == c);
+          int focChip = (bcZona == 1 && j == bcJogoSel && bcJogoChipSel == c) && !menu_aberto();
           char rot[112];
           TxtLinha cl;
           float cw;
@@ -1339,8 +1339,12 @@ static void bcTopoBotoes(float a, float dir) {
   // so em Ajustes > TV ao vivo.
   GfxRect b2 = { dir - 188.0f, BC_TOP_Y + 10.0f, 188.0f, 52.0f };           // Atualizar: fim do preview
   GfxRect b1 = { b2.x - 16.0f - 170.0f, BC_TOP_Y + 10.0f, 170.0f, 52.0f };  // Buscar, a esquerda
-  int f1 = (bcZona == 2 && bcTopoFoco == 0);
-  int f2 = (bcZona == 2 && bcTopoFoco == 1);
+  // Barra do topo com o foco (menu_aberto): o guia nao pinta o proprio foco nos
+  // botoes, senao ficam dois destaques acesos (o botao + a pilula da barra). A
+  // barra nao cobre o conteudo na TV ao vivo (#461), por isso o gate aqui.
+  int barraComFoco = menu_aberto();
+  int f1 = (bcZona == 2 && bcTopoFoco == 0) && !barraComFoco;
+  int f2 = (bcZona == 2 && bcTopoFoco == 1) && !barraComFoco;
   if (a > 0.99f) {
     ponteiro_alvo_faixa(b1.x, b1.y, b1.w, b1.h, 0.0f, NV_TELA_H,
                         bcPonteiroTopoFocar, bcPonteiroTopoAtivar, 0, 0);
@@ -1416,7 +1420,7 @@ static void bcListaDesenhar(float a, Uint32 agora) {
     TxtLinha nome, ae, ad;
     char cab[80];
     gfx_cor(chip, 12.0f / chip.h, 0.075f, 0.098f, 0.153f, 0.96f * a);
-    if (bcZona == 4)   // #461 item 4: chip em foco (azul) — OK abre o seletor de categorias
+    if (bcZona == 4 && !menu_aberto())   // #461 item 4: chip em foco (azul) — OK abre o seletor de categorias
       gfx_anel(chip, 12.0f / chip.h, 2.5f, 0.231f, 0.510f, 0.965f, 0.95f * a);
     else
       gfx_anel(chip, 12.0f / chip.h, 1.2f, 1.0f, 1.0f, 1.0f, 0.12f * a);
@@ -1444,7 +1448,7 @@ static void bcListaDesenhar(float a, Uint32 agora) {
       float y = BC_L_LIST_TOP + (float)i * passo - bcRolLista;
       GfxRect r = { BC_L_LIST_X, y, BC_L_LIST_W, BC_L_ROW_H };
       GCanal *c = bcListaCanal(i);
-      int foc = (bcZona == 1 && i == bcGridFoco);
+      int foc = (bcZona == 1 && i == bcGridFoco) && !menu_aberto();
       char buf[180];
       const char *prog;
       if (!c) continue;
@@ -1640,7 +1644,7 @@ static void bcGradeDesenhar(float a, Uint32 agora) {
       GfxRect r = { side.x + 14.0f, y, side.w - 28.0f, BC_CAT_ROW };
       int c = bcCatNaPos(i);   // linha i da barra, categoria c
       int sel = (c == bcCatSel);
-      int foc = (sel && bcZona == 0);
+      int foc = (sel && bcZona == 0) && !menu_aberto();
       char cnt[16];
       TxtLinha tc, tn;
       if (y + BC_CAT_ROW < BC_CAT_TOP - 8.0f) continue;
@@ -1753,7 +1757,7 @@ static void bcGradeDesenhar(float a, Uint32 agora) {
         if (y + BC_CARD_H < BC_GRID_TOP - 10.0f || y > BC_GRID_BOT + 10.0f) continue;
 
         card = (GfxRect){ x, y, BC_CARD_W, BC_CARD_H };
-        foc = (bcZona == 1 && idx == bcGridFoco);
+        foc = (bcZona == 1 && idx == bcGridFoco) && !menu_aberto();
         if (a > 0.99f) {
           ponteiro_alvo_faixa(card.x, card.y, card.w, card.h, BC_GRID_TOP, BC_GRID_BOT,
                               bcPonteiroCardFocar, bcPonteiroCardAtivar, idx, 0);

@@ -7613,7 +7613,10 @@ static int relogioCabe(void) {
   // estica para a pagina.
   if (detail_aberto() && detail_relogio_oculto()) return 0;
   if (tela == TELA_HOME) { if (!homePronta) return 0; }
-  else if (tela != TELA_EXPLORAR && tela != TELA_BUSCA &&
+  // TV AO VIVO (TELA_GUIA): e um dos Inicios do perfil, com titulo a esquerda e
+  // o canto superior direito livre — o relogio cabe ali como nas demais telas do
+  // menu. (A ilha ancora a direita; a barra do topo nao cobre a previa, #461.)
+  else if (tela != TELA_EXPLORAR && tela != TELA_BUSCA && tela != TELA_GUIA &&
            tela != TELA_BIBLIOTECA && tela != TELA_PERFIL && tela != TELA_SOCIAL &&
            tela != TELA_ADDONS && tela != TELA_PLUGINS && tela != TELA_AGENDA &&
            tela != TELA_WATCHPARTY) return 0;
